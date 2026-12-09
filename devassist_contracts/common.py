@@ -22,8 +22,18 @@ def digest(obj) -> str:
 
 
 def check_digest(value: str, field: str) -> None:
-    if not (isinstance(value, str) and value.startswith("sha256:") and len(value) == 71):
-        raise ContractError(f"{field} must be a sha256:<64 hex> digest")
+    if not isinstance(value, str):
+        raise ContractError(f"{field} must be a prefixed digest")
+    if value.startswith("sha256:") and len(value) == 71:
+        hex_value = value[7:]
+    elif value.startswith("blake3-512:") and len(value) == 139:
+        hex_value = value[11:]
+    else:
+        raise ContractError(f"{field} must be sha256:<64 hex> or blake3-512:<128 hex>")
+    try:
+        bytes.fromhex(hex_value)
+    except ValueError as exc:
+        raise ContractError(f"{field} digest must be hexadecimal") from exc
 
 
 def check_nonempty(value, field: str) -> None:
