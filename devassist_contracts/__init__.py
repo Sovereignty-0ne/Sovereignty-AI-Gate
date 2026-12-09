@@ -24,4 +24,4 @@ __all__ = [
     "record_repmhl_handoff",
 ]
 
-from .gate_receipt import make_gate_authorization_verifier, verify_gate_authorization_receipt
+from .gate_receipt import SQLiteGateReceiptReplayStore, make_gate_authorization_verifier, verify_gate_authorization_receipt
