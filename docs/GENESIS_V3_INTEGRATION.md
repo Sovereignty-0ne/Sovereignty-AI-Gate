@@ -21,10 +21,10 @@ Missing receipt, failed verifier, expired authorization, mismatched task ID, mal
 
 ## Current implementation boundary
 
-The `devassist_contracts` bridge now validates the Genesis v3 BLAKE3-512 digest and explicit ML-DSA-87 profile. It does not verify the actor signature itself; that responsibility belongs to GateOne. Its route adapter requires an injected trusted-registry verifier for the GateAuthorization receipt. A caller-provided receipt object or a Genesis approval field is not sufficient.
+The `devassist_contracts` bridge now validates the Genesis v3 BLAKE3-512 digest and explicit ML-DSA-87 profile. It does not verify the actor signature itself; that responsibility belongs to GateOne. Its route adapter now includes a BLAKE3-512 + ML-DSA-87 GateOne receipt verifier. It checks issuer, audience, task ID, actor, scope, expiry, policy binding, digest, and signature against a pinned GateOne public key. The public key remains an explicit deployment input; a caller-provided receipt object or Genesis approval field is not sufficient.
 
 The package's general-purpose contract digest remains a separate internal digest domain. Genesis provenance is stored as `blake3-512:<128 hex>`; the bridge does not relabel a SHA-256 value as BLAKE3.
 
 ## Production status
 
-The bridge's unit tests exercise the independent-receipt verifier boundary with test callbacks. They do not establish a live GateOne receipt transport, production signing-key custody, or a running DevAssist adapter. Those remain blocked until the GateOne receipt issuer and trusted public-key distribution are wired to the runtime and verified end-to-end.
+The cryptographic verifier is exercised with an ephemeral ML-DSA-87 key in the dedicated PQC workflow. This proves receipt-format and verification interoperability, not production signing-key custody, a live GateOne receipt transport, or a running DevAssist adapter. Those remain blocked until owner-controlled signing-key custody and trusted public-key distribution are wired to the runtime and verified end-to-end.
