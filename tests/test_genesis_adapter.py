@@ -1,4 +1,4 @@
-import hashlib
+from blake3 import blake3
 import json
 
 import pytest
@@ -6,7 +6,7 @@ import pytest
 from devassist_contracts import ContractError, GateAuthorization
 from devassist_contracts.genesis_adapter import adapt_genesis_envelope
 
-SCHEMA = "sovereignty.genesis.task-envelope.v2"
+SCHEMA = "sovereignty.genesis.task-envelope.v3"
 
 
 def _unsigned_body(value):
@@ -16,6 +16,8 @@ def _unsigned_body(value):
 def make_envelope(**overrides):
     value = {
         "schema_version": SCHEMA,
+        "hash_algorithm": "BLAKE3-512",
+        "signature_algorithm": "ML-DSA-87",
         "envelope_id": "gen-1",
         "ts": "2026-11-06T12:00:00Z",
         "actor": "human:owner",
@@ -28,14 +30,14 @@ def make_envelope(**overrides):
             "expires_at": "2026-11-06T13:00:00Z",
             "scope": ["workspace/project"],
         },
-        "parent_hash": "a" * 64,
+        "parent_hash": "a" * 128,
         "approval_id": "gate-auth-1",
         "signature_b64": "test-signature",
     }
     value.update(overrides)
-    value["digest"] = hashlib.sha256(
+    value["digest"] = blake3(
         json.dumps(_unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    ).hexdigest()
+    ).hexdigest(length=64)
     return value
 
 
@@ -69,17 +71,18 @@ def test_genesis_envelope_maps_only_with_independently_verified_gate_authorizati
     assert task.task_id == "gen-1"
     assert task.requester == "human:owner"
     assert task.scope == ("workspace/project",)
+    assert task.payload_hash.startswith("blake3-512:")
     assert decision.route == "devassist_local"
     assert decision.gate_auth_id == "gate-auth-1"
 
 
-def test_signature_is_excluded_from_v2_digest():
+def test_signature_is_excluded_from_v3_digest():
     value = make_envelope()
     digest = value["digest"]
     value["signature_b64"] = "different-signature"
-    assert hashlib.sha256(
+    assert blake3(
         json.dumps(_unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    ).hexdigest() == digest
+    ).hexdigest(length=64) == digest
 
 
 def test_missing_gate_verifier_denies_execution():
@@ -123,9 +126,9 @@ def test_genesis_digest_mismatch_rejected():
 def test_genesis_actor_mismatch_rejected():
     value = make_envelope()
     value["constraints"]["actor_id"] = "human:other"
-    value["digest"] = hashlib.sha256(
+    value["digest"] = blake3(
         json.dumps(_unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    ).hexdigest()
+    ).hexdigest(length=64)
     with pytest.raises(ContractError, match="actor_id"):
         adapt_genesis_envelope(value, mode="GHOST", gate_authorization=make_auth(),
                                requested_route="devassist_local", now=1793966400.0)
@@ -141,9 +144,9 @@ def test_genesis_approval_cannot_replace_gate_authorization():
 def test_expired_genesis_approval_denies():
     value = make_envelope()
     value["constraints"]["expires_at"] = "2026-11-06T11:00:00Z"
-    value["digest"] = hashlib.sha256(
+    value["digest"] = blake3(
         json.dumps(_unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    ).hexdigest()
+    ).hexdigest(length=64)
     auth = make_auth(expires_at=1793960000.0)
     _, decision = adapt_genesis_envelope(
         value, mode="GHOST", gate_authorization=auth,
@@ -166,9 +169,9 @@ def test_ghost_mode_cannot_use_external_route():
 def test_bool_policy_epoch_rejected():
     value = make_envelope()
     value["constraints"]["policy_epoch"] = True
-    value["digest"] = hashlib.sha256(
+    value["digest"] = blake3(
         json.dumps(_unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    ).hexdigest()
+    ).hexdigest(length=64)
     with pytest.raises(ContractError, match="policy_epoch"):
         adapt_genesis_envelope(value, mode="GHOST", gate_authorization=make_auth(),
                                requested_route="devassist_local", now=1793966400.0)
