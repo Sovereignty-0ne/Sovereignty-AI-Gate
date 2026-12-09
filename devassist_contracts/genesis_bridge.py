@@ -53,6 +53,13 @@ def adapt_genesis_envelope(
         raise ValueError("Genesis scope must be a non-empty string list")
     if constraints["actor_id"] != source["actor"]:
         raise ValueError("Genesis actor binding mismatch")
+    parent_hash = source["parent_hash"]
+    if not isinstance(parent_hash, str) or len(parent_hash) != 128:
+        raise ValueError("Genesis parent_hash must be a 128-character BLAKE3-512 digest")
+    try:
+        bytes.fromhex(parent_hash)
+    except ValueError as exc:
+        raise ValueError("Genesis parent_hash must be hexadecimal") from exc
     if constraints["approval_id"] != source["approval_id"]:
         raise ValueError("Genesis approval binding mismatch")
     epoch = constraints["policy_epoch"]
