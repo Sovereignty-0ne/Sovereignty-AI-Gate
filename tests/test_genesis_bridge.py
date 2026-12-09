@@ -1,14 +1,16 @@
 from devassist_contracts.contracts import GateAuthorization
 from devassist_contracts.genesis_bridge import adapt_genesis_envelope, decide_genesis_handoff
-import hashlib
+from blake3 import blake3
 import json
 
-SCHEMA = "sovereignty.genesis.task-envelope.v2"
+SCHEMA = "sovereignty.genesis.task-envelope.v3"
 
 
 def genesis_dict():
     body = {
         "schema_version": SCHEMA,
+        "hash_algorithm": "BLAKE3-512",
+        "signature_algorithm": "ML-DSA-87",
         "envelope_id": "task-01",
         "ts": "2026-11-09T12:00:00Z",
         "actor": "human:test",
@@ -21,20 +23,21 @@ def genesis_dict():
             "expires_at": "2099-01-01T00:00:00Z",
             "scope": ["read"],
         },
-        "parent_hash": "0" * 64,
+        "parent_hash": "0" * 128,
         "approval_id": "auth-1",
         "signature_b64": "test-signature",
     }
     unsigned = {key: value for key, value in body.items() if key != "signature_b64"}
-    return {**body, "digest": hashlib.sha256(
+    return {**body, "digest": blake3(
         json.dumps(unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    ).hexdigest()}
+    ).hexdigest(length=64)}
 
 
-def test_genesis_v2_envelope_maps_without_granting_authority():
+def test_genesis_v3_envelope_maps_without_granting_authority():
     mapped = adapt_genesis_envelope(genesis_dict())
     assert mapped.task_id == "task-01"
     assert mapped.scope == ("read",)
+    assert mapped.payload_hash.startswith("blake3-512:")
 
 
 def test_digest_tampering_rejected():
