@@ -5,7 +5,10 @@ Anything malformed or uncertain resolves to deny or escalate, never allow.
 """
 from __future__ import annotations
 
+import json
 import time
+from datetime import datetime
+from typing import Any, Mapping
 from dataclasses import asdict, dataclass
 from typing import Optional
 
@@ -49,12 +52,40 @@ class TaskEnvelope(_Contract):
 
 @dataclass(frozen=True)
 class GateAuthorization(_Contract):
-    """Issued by the Gate only. Genesis can read it, never mint it."""
+    """Gate-issued authorization. Signed receipt bytes remain bound verbatim."""
     auth_id: str
     task_id: str
     allowed: bool
     expires_at: float
     issued_by: str
+    signed_payload_json: str = ""
+
+    @classmethod
+    def from_signed_receipt(cls, receipt: Mapping[str, Any]) -> "GateAuthorization":
+        if not isinstance(receipt, Mapping):
+            raise ContractError("Gate receipt must be a mapping")
+        required = {
+            "schema_version", "hash_algorithm", "signature_algorithm", "issuer",
+            "audiences", "task_id", "authorization_id", "allowed", "actor_id",
+            "capability_id", "scopes", "policy_hash", "evidence_sequence",
+            "issued_at", "expires_at", "digest", "signature_b64",
+        }
+        if set(receipt) != required:
+            raise ContractError("Gate receipt fields do not match the signed receipt contract")
+        try:
+            expiry = datetime.fromisoformat(str(receipt["expires_at"]).replace("Z", "+00:00"))
+            if expiry.tzinfo is None or expiry.utcoffset() is None:
+                raise ValueError("timezone required")
+        except (ValueError, OverflowError) as exc:
+            raise ContractError("Gate receipt expiry must be timezone-aware ISO-8601") from exc
+        return cls(
+            auth_id=str(receipt["authorization_id"]),
+            task_id=str(receipt["task_id"]),
+            allowed=receipt["allowed"] is True,
+            expires_at=expiry.timestamp(),
+            issued_by=str(receipt["issuer"]),
+            signed_payload_json=json.dumps(dict(receipt), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+        )
 
     def is_valid_for(self, task_id: str, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now
