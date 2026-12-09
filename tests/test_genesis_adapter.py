@@ -48,16 +48,56 @@ def make_auth(**overrides):
     return GateAuthorization(**values)
 
 
-def test_genesis_envelope_maps_only_with_gate_authorization():
+def valid_verifier(receipt, task):
+    return (
+        receipt.issued_by == "sovereignty-ai-gate"
+        and receipt.allowed is True
+        and receipt.auth_id == "gate-auth-1"
+        and receipt.task_id == task.task_id
+    )
+
+
+def test_genesis_envelope_maps_only_with_independently_verified_gate_authorization():
     task, decision = adapt_genesis_envelope(
         make_envelope(), mode="GHOST", gate_authorization=make_auth(),
-        requested_route="devassist_local", now=1793966400.0,
+        requested_route="devassist_local", authorization_verifier=valid_verifier,
+        now=1793966400.0,
     )
     assert task.task_id == "gen-1"
     assert task.requester == "human:owner"
     assert task.scope == ("workspace/project",)
     assert decision.route == "devassist_local"
     assert decision.gate_auth_id == "gate-auth-1"
+
+
+def test_missing_gate_verifier_denies_execution():
+    _, decision = adapt_genesis_envelope(
+        make_envelope(), mode="GHOST", gate_authorization=make_auth(),
+        requested_route="devassist_local", authorization_verifier=None,
+        now=1793966400.0,
+    )
+    assert decision.route == "deny"
+
+
+def test_gate_verifier_false_denies_execution():
+    _, decision = adapt_genesis_envelope(
+        make_envelope(), mode="GHOST", gate_authorization=make_auth(),
+        requested_route="devassist_local", authorization_verifier=lambda *_: False,
+        now=1793966400.0,
+    )
+    assert decision.route == "deny"
+
+
+def test_gate_verifier_exception_denies_execution():
+    def fail(*_):
+        raise RuntimeError("authorization registry unavailable")
+
+    _, decision = adapt_genesis_envelope(
+        make_envelope(), mode="GHOST", gate_authorization=make_auth(),
+        requested_route="devassist_local", authorization_verifier=fail,
+        now=1793966400.0,
+    )
+    assert decision.route == "deny"
 
 
 def test_genesis_digest_mismatch_rejected():
@@ -101,7 +141,8 @@ def test_ghost_mode_cannot_use_external_route():
         make_envelope(), mode="GHOST", gate_authorization=make_auth(),
         requested_route="runtime_external",
         external_allowlist=frozenset({"api.example"}),
-        external_target="api.example", now=1793966400.0,
+        external_target="api.example", authorization_verifier=valid_verifier,
+        now=1793966400.0,
     )
     assert decision.route == "deny"
 
