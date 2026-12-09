@@ -1,13 +1,15 @@
 """Strict bridge from Genesis envelopes into Sovereignty-AI-Gate contracts.
 
 The bridge maps provenance and intent. It cannot mint GateAuthorization.
-Callers must supply a Gate-issued authorization to obtain an executing route.
+Executing routes require a Gate-issued authorization that is independently
+verified by an injected verifier. Missing, failed, or exceptional verification
+always resolves to DENY.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Optional
 
 from .contracts import GateAuthorization, RouteDecision, TaskEnvelope, decide_route
 
@@ -21,6 +23,7 @@ def adapt_genesis_envelope(
     *,
     mode: str = "GHOST",
 ) -> TaskEnvelope:
+    """Translate the canonical Genesis envelope into a non-authorizing task."""
     required = {
         "envelope_id", "ts", "actor", "intent", "target",
         "constraints", "parent_hash", "digest",
@@ -60,26 +63,35 @@ def decide_genesis_handoff(
     gate_authorization: GateAuthorization | None,
     requested_route: str = "runtime_local",
     authorization_verifier: Callable[[GateAuthorization, TaskEnvelope], bool] | None = None,
+    external_allowlist: frozenset[str] = frozenset(),
+    owner_approval_id: Optional[str] = None,
+    external_target: Optional[str] = None,
+    decision_id: str = "",
+    now: Optional[float] = None,
 ) -> RouteDecision:
-    """Executing routes require a cryptographically verified Gate receipt.
+    """Authorize a handoff only after independent verification of Gate proof.
 
-    GateAuthorization is a contract object, not a signature. The injected
-    verifier must validate the signed receipt/issuer out-of-band and bind it
-    to this exact task. Missing verifier means DENY.
+    GateAuthorization is a data contract, not a cryptographic signature.
+    The injected verifier must consult a trusted Gate-issued receipt or
+    authorization registry and bind issuer, task, expiry, and request identity.
+    The verifier must return literal True. Missing verifier, exceptions, and
+    all other values are DENY.
     """
-    if gate_authorization is None or authorization_verifier is None:
-        verified_authorization = None
-    else:
+    verified_authorization = None
+    if gate_authorization is not None and authorization_verifier is not None:
         try:
-            verified_authorization = (
-                gate_authorization
-                if authorization_verifier(gate_authorization, envelope) is True
-                else None
-            )
+            if authorization_verifier(gate_authorization, envelope) is True:
+                verified_authorization = gate_authorization
         except Exception:
             verified_authorization = None
+
     return decide_route(
         envelope=envelope,
         auth=verified_authorization,
         requested_route=requested_route,
+        external_allowlist=external_allowlist,
+        owner_approval_id=owner_approval_id,
+        external_target=external_target,
+        decision_id=decision_id,
+        now=now,
     )
