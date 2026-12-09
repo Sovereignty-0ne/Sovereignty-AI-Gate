@@ -81,7 +81,7 @@ def verify_gate_authorization_receipt(
         if current.tzinfo is None or current.utcoffset() is None:
             return False
         current = current.astimezone(timezone.utc)
-        if issued > current.timestamp() + max_clock_skew_seconds:
+        if issued.timestamp() > current.timestamp() + max_clock_skew_seconds:
             return False
         if expires.timestamp() <= current.timestamp() or expires <= issued:
             return False
