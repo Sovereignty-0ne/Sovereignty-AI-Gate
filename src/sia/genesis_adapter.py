@@ -1,7 +1,7 @@
 """Fail-closed Genesis-to-GateOne authorization adapter.
 
-Genesis creates an immutable, hashed request. Its route decision is advisory.
-This adapter verifies the envelope and its external trust proofs, binds actor,
+Genesis v2 signs a canonical unsigned payload. Its route decision is advisory.
+This adapter verifies the v2 envelope and external trust proofs, binds actor,
 intent and target to a Gate OperationRequest, then delegates the final decision
 to GateOne's AuthorityGate. It never grants authority itself.
 """
@@ -19,9 +19,10 @@ from sia.authority import SovereignAuthority
 from sia.authority_adapters import CapabilityAdapter
 from sia.authority_gate import AuthorizationDecision, OperationRequest
 
+GENESIS_SCHEMA_VERSION = "sovereignty.genesis.task-envelope.v2"
 _REQUIRED_ENVELOPE_KEYS = frozenset({
-    "envelope_id", "ts", "actor", "intent", "target", "constraints",
-    "parent_hash", "approval_id", "signature_b64", "digest",
+    "schema_version", "envelope_id", "ts", "actor", "intent", "target",
+    "constraints", "parent_hash", "approval_id", "signature_b64", "digest",
 })
 _REQUIRED_CONSTRAINTS = frozenset({
     "approval_id", "actor_id", "policy_epoch", "expires_at", "scope",
@@ -84,12 +85,12 @@ def authorize_genesis_envelope(
     max_age_seconds: int = 300,
     max_future_skew_seconds: int = 30,
 ) -> GenesisGateResult:
-    """Validate Genesis provenance and obtain GateOne's independent decision.
+    """Validate Genesis v2 and obtain GateOne's independent decision.
 
-    The caller MUST inject real signature, parent-chain, active-policy-epoch,
-    Gate approval, replay-reservation, and durable rejection-evidence checks.
-    There are deliberately no permissive defaults. A digest or Genesis route
-    is not authority; GateOne's independent capability and policy decision is.
+    The digest is SHA-256 over the v2 unsigned payload. signature_b64 is
+    intentionally excluded from that payload and verified over the resulting
+    32-byte digest. Every trust callback is mandatory and must return literal
+    True. There are no permissive defaults.
     """
     if not callable(signature_verifier):
         raise TypeError("signature_verifier is required")
@@ -114,7 +115,7 @@ def authorize_genesis_envelope(
     if isinstance(max_future_skew_seconds, bool) or not isinstance(max_future_skew_seconds, int) or max_future_skew_seconds < 0:
         raise ValueError("max_future_skew_seconds must be a non-negative integer")
     if set(envelope) != _REQUIRED_ENVELOPE_KEYS:
-        raise GenesisEnvelopeError("envelope fields do not match the strict Genesis contract")
+        raise GenesisEnvelopeError("envelope fields do not match the strict Genesis v2 contract")
 
     envelope_id = envelope.get("envelope_id")
     supplied_digest = envelope.get("digest")
@@ -122,9 +123,6 @@ def authorize_genesis_envelope(
         raise GenesisEnvelopeError("envelope_id is required")
     if not isinstance(supplied_digest, str) or not _HEX_256.fullmatch(supplied_digest):
         raise GenesisEnvelopeError("digest must be 64 lowercase hexadecimal characters")
-
-    body = {key: envelope[key] for key in _REQUIRED_ENVELOPE_KEYS if key != "digest"}
-    calculated_digest = hashlib.sha256(_canonical_bytes(body)).hexdigest()
 
     def reject(reason: str) -> GenesisGateResult:
         evidence_recorder({
@@ -138,6 +136,17 @@ def authorize_genesis_envelope(
         })
         return GenesisGateResult(False, envelope_id, supplied_digest, reason)
 
+    if envelope.get("schema_version") != GENESIS_SCHEMA_VERSION:
+        return reject("UNSUPPORTED_GENESIS_SCHEMA_VERSION")
+
+    # The signature is not part of the signed payload; including it would
+    # create a circular dependency between the digest and signature.
+    body = {
+        key: envelope[key]
+        for key in _REQUIRED_ENVELOPE_KEYS
+        if key not in {"digest", "signature_b64"}
+    }
+    calculated_digest = hashlib.sha256(_canonical_bytes(body)).hexdigest()
     if not hmac.compare_digest(calculated_digest, supplied_digest):
         return reject("GENESIS_DIGEST_MISMATCH")
 
@@ -244,6 +253,7 @@ def authorize_genesis_envelope(
         request,
         metadata={
             **request.metadata,
+            "genesis_schema_version": GENESIS_SCHEMA_VERSION,
             "genesis_envelope_id": envelope_id,
             "genesis_envelope_digest": calculated_digest,
             "genesis_target": target,
