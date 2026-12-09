@@ -55,7 +55,7 @@ def make_auth(**overrides):
 
 def valid_verifier(receipt, task):
     return (
-        receipt.issued_by == "sovereignty-ai-gate"
+        receipt.issued_by == "gateone"
         and receipt.allowed is True
         and receipt.auth_id == "gate-auth-1"
         and receipt.task_id == task.task_id
