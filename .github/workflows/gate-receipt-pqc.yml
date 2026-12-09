@@ -43,4 +43,4 @@ jobs:
           print("ML-DSA-87 verifier backend: PASS")
           PY
       - name: Verify GateOne receipt integration
-        run: pytest -q tests/test_gate_receipt.py
+        run: pytest -q tests/test_gate_receipt.py tests/test_genesis_adapter.py
