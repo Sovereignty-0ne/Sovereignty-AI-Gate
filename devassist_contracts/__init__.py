@@ -23,3 +23,5 @@ __all__ = [
     "record_scar",
     "record_repmhl_handoff",
 ]
+
+from .gate_receipt import make_gate_authorization_verifier, verify_gate_authorization_receipt
