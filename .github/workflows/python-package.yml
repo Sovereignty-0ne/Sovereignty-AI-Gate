@@ -39,5 +39,5 @@ jobs:
 
       - name: Install and inspect wheel
         run: |
-          python -m pip install --no-deps dist/*.whl
+          python -m pip install dist/*.whl
           python -c "import sia; print('installed package import: PASS')"
