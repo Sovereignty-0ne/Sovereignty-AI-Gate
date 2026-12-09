@@ -11,7 +11,7 @@ import json
 from datetime import datetime
 from typing import Callable, Mapping, Optional
 
-from .common import ContractError, digest
+from .common import ContractError
 from .contracts import GateAuthorization, RouteDecision, TaskEnvelope
 from .genesis_bridge import GENESIS_SCHEMA_VERSION, decide_genesis_handoff
 
@@ -50,7 +50,7 @@ def adapt_genesis_envelope(
     decision_id: str = "",
     now: Optional[float] = None,
 ) -> tuple[TaskEnvelope, RouteDecision]:
-    """Validate v2 provenance and require independent Gate proof for execution."""
+    """Validate v3 provenance and require independent Gate proof for execution."""
     if not isinstance(envelope, Mapping):
         raise ContractError("Genesis envelope must be a mapping")
     missing = _REQUIRED - set(envelope)
