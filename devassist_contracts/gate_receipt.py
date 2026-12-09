@@ -87,7 +87,11 @@ def verify_gate_authorization_receipt(
         current = current.astimezone(timezone.utc)
         if issued.timestamp() > current.timestamp() + max_clock_skew_seconds:
             return False
-        if expires.timestamp() <= current.timestamp() or expires <= issued:
+        if (
+            expires.timestamp() <= current.timestamp()
+            or expires <= issued
+            or (expires - issued).total_seconds() > 300
+        ):
             return False
         if abs(receipt.expires_at - expires.timestamp()) > 0.001:
             return False
