@@ -7,7 +7,7 @@ import pytest
 
 from devassist_contracts import ContractError, GateAuthorization
 from devassist_contracts.genesis_adapter import adapt_genesis_envelope
-from devassist_contracts.gate_receipt import make_gate_authorization_verifier
+from devassist_contracts.gate_receipt import make_gate_authorization_verifier, SQLiteGateReceiptReplayStore
 
 SCHEMA = "sovereignty.genesis.task-envelope.v3"
 
@@ -180,7 +180,7 @@ def test_bool_policy_epoch_rejected():
                                requested_route="devassist_local", now=1793966400.0)
 
 
-def test_genesis_v3_route_accepts_real_gateone_signed_receipt():
+def test_genesis_v3_route_accepts_real_gateone_signed_receipt_once(tmp_path):
     oqs = pytest.importorskip("oqs", reason="ML-DSA-87 backend unavailable")
     now = datetime.fromtimestamp(1793966400.0, timezone.utc)
     with oqs.Signature("ML-DSA-87") as signer:
@@ -217,6 +217,7 @@ def test_genesis_v3_route_accepts_real_gateone_signed_receipt():
         verifier = make_gate_authorization_verifier(
             base64.b64encode(public_key).decode("ascii"),
             expected_audience="sovereignty-ai-gate",
+            replay_store=SQLiteGateReceiptReplayStore(tmp_path / "gate-replay.sqlite3"),
         )
         task, decision = adapt_genesis_envelope(
             make_envelope(),
@@ -229,3 +230,4 @@ def test_genesis_v3_route_accepts_real_gateone_signed_receipt():
         assert task.task_id == "gen-1"
         assert decision.route == "devassist_local"
         assert decision.gate_auth_id == "gate-auth-1"
+        assert verifier(receipt, task) is False
