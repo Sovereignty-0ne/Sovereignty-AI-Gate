@@ -118,6 +118,8 @@ class SQLiteGateReceiptReplayStore:
                 return False
             if self.path.is_symlink():
                 return False
+            if self.path.exists():
+                os.chmod(self.path, 0o600)
             previous_umask = os.umask(0o077)
             try:
                 db = sqlite3.connect(self.path, timeout=5.0, isolation_level=None)
@@ -139,9 +141,10 @@ class SQLiteGateReceiptReplayStore:
             finally:
                 try:
                     db.close()
-                except UnboundLocalError:
+                except (UnboundLocalError, sqlite3.Error):
                     pass
-                os.umask(previous_umask)
+                finally:
+                    os.umask(previous_umask)
         except (OSError, sqlite3.Error, ValueError):
             return False
 
