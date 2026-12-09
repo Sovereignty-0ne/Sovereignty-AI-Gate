@@ -1,10 +1,13 @@
 from blake3 import blake3
 import json
+import base64
+from datetime import datetime, timezone, timedelta
 
 import pytest
 
 from devassist_contracts import ContractError, GateAuthorization
 from devassist_contracts.genesis_adapter import adapt_genesis_envelope
+from devassist_contracts.gate_receipt import make_gate_authorization_verifier
 
 SCHEMA = "sovereignty.genesis.task-envelope.v3"
 
@@ -175,3 +178,54 @@ def test_bool_policy_epoch_rejected():
     with pytest.raises(ContractError, match="policy_epoch"):
         adapt_genesis_envelope(value, mode="GHOST", gate_authorization=make_auth(),
                                requested_route="devassist_local", now=1793966400.0)
+
+
+def test_genesis_v3_route_accepts_real_gateone_signed_receipt():
+    oqs = pytest.importorskip("oqs", reason="ML-DSA-87 backend unavailable")
+    now = datetime.fromtimestamp(1793966400.0, timezone.utc)
+    with oqs.Signature("ML-DSA-87") as signer:
+        public_key = signer.generate_keypair()
+        unsigned = {
+            "schema_version": "sovereignty.gate.authorization.v1",
+            "hash_algorithm": "BLAKE3-512",
+            "signature_algorithm": "ML-DSA-87",
+            "issuer": "gateone",
+            "audiences": ["sovereignty-ai-gate", "devassist420"],
+            "task_id": "gen-1",
+            "authorization_id": "gate-auth-1",
+            "allowed": True,
+            "actor_id": "human:owner",
+            "capability_id": "cap-workspace-read",
+            "scopes": ["workspace/project"],
+            "policy_hash": "policy-v1",
+            "evidence_sequence": 12,
+            "issued_at": now.isoformat(),
+            "expires_at": (now + timedelta(minutes=2)).isoformat(),
+        }
+        canonical = json.dumps(
+            unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        digest = blake3(canonical).hexdigest(length=64)
+        receipt_payload = {
+            **unsigned,
+            "digest": digest,
+            "signature_b64": base64.b64encode(
+                signer.sign(bytes.fromhex(digest))
+            ).decode("ascii"),
+        }
+        receipt = GateAuthorization.from_signed_receipt(receipt_payload)
+        verifier = make_gate_authorization_verifier(
+            base64.b64encode(public_key).decode("ascii"),
+            expected_audience="sovereignty-ai-gate",
+        )
+        task, decision = adapt_genesis_envelope(
+            make_envelope(),
+            mode="GHOST",
+            gate_authorization=receipt,
+            requested_route="devassist_local",
+            authorization_verifier=verifier,
+            now=1793966400.0,
+        )
+        assert task.task_id == "gen-1"
+        assert decision.route == "devassist_local"
+        assert decision.gate_auth_id == "gate-auth-1"
