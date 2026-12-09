@@ -3,35 +3,35 @@ from devassist_contracts.genesis_bridge import adapt_genesis_envelope, decide_ge
 import hashlib
 import json
 
+SCHEMA = "sovereignty.genesis.task-envelope.v2"
+
 
 def genesis_dict():
     body = {
+        "schema_version": SCHEMA,
         "envelope_id": "task-01",
         "ts": "2026-11-09T12:00:00Z",
         "actor": "human:test",
         "intent": "run tests",
         "target": "workspace",
-        "constraints": {"scope": ["read"]},
+        "constraints": {
+            "approval_id": "auth-1",
+            "actor_id": "human:test",
+            "policy_epoch": 1,
+            "expires_at": "2099-01-01T00:00:00Z",
+            "scope": ["read"],
+        },
         "parent_hash": "0" * 64,
-        "approval_id": None,
-        "signature_b64": None,
+        "approval_id": "auth-1",
+        "signature_b64": "test-signature",
     }
-    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    return {
-        "envelope_id": body["envelope_id"],
-        "ts": body["ts"],
-        "actor": body["actor"],
-        "intent": body["intent"],
-        "target": body["target"],
-        "constraints": body["constraints"],
-        "parent_hash": body["parent_hash"],
-        "approval_id": None,
-        "signature_b64": None,
-        "digest": hashlib.sha256(canonical).hexdigest(),
-    }
+    unsigned = {key: value for key, value in body.items() if key != "signature_b64"}
+    return {**body, "digest": hashlib.sha256(
+        json.dumps(unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()}
 
 
-def test_genesis_envelope_maps_without_granting_authority():
+def test_genesis_v2_envelope_maps_without_granting_authority():
     mapped = adapt_genesis_envelope(genesis_dict())
     assert mapped.task_id == "task-01"
     assert mapped.scope == ("read",)
@@ -61,7 +61,7 @@ def test_wrong_task_gate_authorization_denies_execution():
     assert decision.route == "deny"
 
 
-def test_task_bound_gate_authorization_allows_local_route():
+def test_task_bound_gate_authorization_allows_local_route_only_with_verifier():
     mapped = adapt_genesis_envelope(genesis_dict())
     token = GateAuthorization("auth-1", mapped.task_id, True, 9999999999, "gate")
     decision = decide_genesis_handoff(
