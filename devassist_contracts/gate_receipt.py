@@ -7,6 +7,10 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import sqlite3
+import stat
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Callable
 
@@ -96,21 +100,79 @@ def verify_gate_authorization_receipt(
         return False
 
 
+class SQLiteGateReceiptReplayStore:
+    """Durable one-use receipt ledger, scoped by authorization ID and audience."""
+
+    def __init__(self, database: str | Path | None = None) -> None:
+        configured = os.environ.get("SOVEREIGNTY_GATE_RECEIPT_DB", "")
+        self.path = Path(database or configured or (Path.home() / ".sovereignty-ai-gate" / "gate-receipts.sqlite3")).expanduser()
+
+    def consume_once(self, authorization_id: str, audience: str, digest: str) -> bool:
+        try:
+            if not self.path.is_absolute() or self.path == Path("/") or self.path.name in {"", ".", ".."}:
+                return False
+            if not self.path.parent.exists():
+                self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                os.chmod(self.path.parent, 0o700)
+            if stat.S_IMODE(self.path.parent.stat().st_mode) & 0o077:
+                return False
+            if self.path.is_symlink():
+                return False
+            previous_umask = os.umask(0o077)
+            try:
+                db = sqlite3.connect(self.path, timeout=5.0, isolation_level=None)
+                db.execute("PRAGMA journal_mode=DELETE")
+                db.execute("PRAGMA synchronous=FULL")
+                db.execute("CREATE TABLE IF NOT EXISTS receipt_uses (authorization_id TEXT NOT NULL, audience TEXT NOT NULL, digest TEXT NOT NULL, consumed_at TEXT NOT NULL, PRIMARY KEY(authorization_id,audience))")
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    db.execute(
+                        "INSERT INTO receipt_uses(authorization_id,audience,digest,consumed_at) VALUES(?,?,?,?)",
+                        (authorization_id, audience, digest, datetime.now(timezone.utc).isoformat()),
+                    )
+                except sqlite3.IntegrityError:
+                    db.execute("ROLLBACK")
+                    return False
+                db.execute("COMMIT")
+                os.chmod(self.path, 0o600)
+                return True
+            finally:
+                try:
+                    db.close()
+                except UnboundLocalError:
+                    pass
+                os.umask(previous_umask)
+        except (OSError, sqlite3.Error, ValueError):
+            return False
+
+
 def make_gate_authorization_verifier(
     public_key_b64: str,
     *,
     expected_audience: str = "sovereignty-ai-gate",
+    replay_store: SQLiteGateReceiptReplayStore | None = None,
 ) -> Callable[[GateAuthorization, TaskEnvelope], bool]:
-    """Create the strict callback required by adapt_genesis_envelope()."""
+    """Create a strict cryptographic verifier with durable one-use replay protection."""
     if not isinstance(public_key_b64, str) or not public_key_b64.strip():
         raise ValueError("trusted GateOne ML-DSA-87 public key is required")
+    store = replay_store or SQLiteGateReceiptReplayStore()
 
     def verify(receipt: GateAuthorization, task: TaskEnvelope) -> bool:
-        return verify_gate_authorization_receipt(
+        if not verify_gate_authorization_receipt(
             receipt,
             task,
             public_key_b64=public_key_b64,
             expected_audience=expected_audience,
-        )
+        ):
+            return False
+        try:
+            payload = json.loads(receipt.signed_payload_json)
+            return store.consume_once(
+                receipt.auth_id,
+                expected_audience,
+                payload["digest"],
+            )
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+            return False
 
     return verify
