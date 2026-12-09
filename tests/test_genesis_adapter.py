@@ -6,9 +6,16 @@ import pytest
 from devassist_contracts import ContractError, GateAuthorization
 from devassist_contracts.genesis_adapter import adapt_genesis_envelope
 
+SCHEMA = "sovereignty.genesis.task-envelope.v2"
+
+
+def _unsigned_body(value):
+    return {k: v for k, v in value.items() if k not in {"digest", "signature_b64"}}
+
 
 def make_envelope(**overrides):
     value = {
+        "schema_version": SCHEMA,
         "envelope_id": "gen-1",
         "ts": "2026-11-06T12:00:00Z",
         "actor": "human:owner",
@@ -23,15 +30,11 @@ def make_envelope(**overrides):
         },
         "parent_hash": "a" * 64,
         "approval_id": "gate-auth-1",
-        "signature_b64": None,
+        "signature_b64": "test-signature",
     }
     value.update(overrides)
-    body = {k: value.get(k) for k in (
-        "envelope_id", "ts", "actor", "intent", "target", "constraints",
-        "parent_hash", "approval_id", "signature_b64"
-    )}
     value["digest"] = hashlib.sha256(
-        json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        json.dumps(_unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     ).hexdigest()
     return value
 
@@ -68,6 +71,15 @@ def test_genesis_envelope_maps_only_with_independently_verified_gate_authorizati
     assert task.scope == ("workspace/project",)
     assert decision.route == "devassist_local"
     assert decision.gate_auth_id == "gate-auth-1"
+
+
+def test_signature_is_excluded_from_v2_digest():
+    value = make_envelope()
+    digest = value["digest"]
+    value["signature_b64"] = "different-signature"
+    assert hashlib.sha256(
+        json.dumps(_unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest() == digest
 
 
 def test_missing_gate_verifier_denies_execution():
@@ -111,7 +123,9 @@ def test_genesis_digest_mismatch_rejected():
 def test_genesis_actor_mismatch_rejected():
     value = make_envelope()
     value["constraints"]["actor_id"] = "human:other"
-    value.pop("digest")
+    value["digest"] = hashlib.sha256(
+        json.dumps(_unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
     with pytest.raises(ContractError, match="actor_id"):
         adapt_genesis_envelope(value, mode="GHOST", gate_authorization=make_auth(),
                                requested_route="devassist_local", now=1793966400.0)
@@ -127,7 +141,9 @@ def test_genesis_approval_cannot_replace_gate_authorization():
 def test_expired_genesis_approval_denies():
     value = make_envelope()
     value["constraints"]["expires_at"] = "2026-11-06T11:00:00Z"
-    value.pop("digest")
+    value["digest"] = hashlib.sha256(
+        json.dumps(_unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
     auth = make_auth(expires_at=1793960000.0)
     _, decision = adapt_genesis_envelope(
         value, mode="GHOST", gate_authorization=auth,
@@ -150,7 +166,9 @@ def test_ghost_mode_cannot_use_external_route():
 def test_bool_policy_epoch_rejected():
     value = make_envelope()
     value["constraints"]["policy_epoch"] = True
-    value.pop("digest")
+    value["digest"] = hashlib.sha256(
+        json.dumps(_unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
     with pytest.raises(ContractError, match="policy_epoch"):
         adapt_genesis_envelope(value, mode="GHOST", gate_authorization=make_auth(),
                                requested_route="devassist_local", now=1793966400.0)
