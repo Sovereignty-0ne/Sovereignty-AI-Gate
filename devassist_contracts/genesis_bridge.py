@@ -1,17 +1,26 @@
-"""Strict bridge from Genesis envelopes into Sovereignty-AI-Gate contracts.
+"""Strict bridge from Genesis v2 envelopes into Sovereignty-AI-Gate contracts.
 
 The bridge maps provenance and intent. It cannot mint GateAuthorization.
-Executing routes require a Gate-issued authorization that is independently
-verified by an injected verifier. Missing, failed, or exceptional verification
-always resolves to DENY.
+Executing routes require a Gate-issued authorization independently verified
+by an injected trusted-registry verifier. Missing or failed verification denies.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime
 from typing import Any, Callable, Mapping, Optional
 
 from .contracts import GateAuthorization, RouteDecision, TaskEnvelope, decide_route
+
+GENESIS_SCHEMA_VERSION = "sovereignty.genesis.task-envelope.v2"
+_REQUIRED = frozenset({
+    "schema_version", "envelope_id", "ts", "actor", "intent", "target",
+    "constraints", "parent_hash", "approval_id", "signature_b64", "digest",
+})
+_REQUIRED_CONSTRAINTS = frozenset({
+    "approval_id", "actor_id", "policy_epoch", "expires_at", "scope",
+})
 
 
 def _canonical(value: Any) -> bytes:
@@ -23,25 +32,30 @@ def adapt_genesis_envelope(
     *,
     mode: str = "GHOST",
 ) -> TaskEnvelope:
-    """Translate the canonical Genesis envelope into a non-authorizing task."""
-    required = {
-        "envelope_id", "ts", "actor", "intent", "target",
-        "constraints", "parent_hash", "digest",
-    }
-    if not isinstance(source, Mapping) or required - set(source):
-        raise ValueError("incomplete Genesis envelope")
+    """Translate and validate a signed Genesis v2 envelope; grant no authority."""
+    if not isinstance(source, Mapping) or set(source) != _REQUIRED:
+        raise ValueError("Genesis v2 envelope fields do not match the strict contract")
+    if source.get("schema_version") != GENESIS_SCHEMA_VERSION:
+        raise ValueError("unsupported Genesis schema version")
     constraints = source["constraints"]
-    if not isinstance(constraints, dict):
-        raise ValueError("Genesis constraints must be an object")
-    scope = constraints.get("scope")
+    if not isinstance(constraints, dict) or _REQUIRED_CONSTRAINTS - set(constraints):
+        raise ValueError("Genesis constraints are incomplete")
+    if set(constraints) - (_REQUIRED_CONSTRAINTS | {"notes"}):
+        raise ValueError("Genesis constraints contain unknown fields")
+    scope = constraints["scope"]
     if not isinstance(scope, list) or not scope or not all(isinstance(x, str) and x for x in scope):
         raise ValueError("Genesis scope must be a non-empty string list")
+    if constraints["actor_id"] != source["actor"]:
+        raise ValueError("Genesis actor binding mismatch")
+    if constraints["approval_id"] != source["approval_id"]:
+        raise ValueError("Genesis approval binding mismatch")
+    epoch = constraints["policy_epoch"]
+    if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
+        raise ValueError("Genesis policy_epoch is invalid")
+    if not isinstance(source["signature_b64"], str) or not source["signature_b64"].strip():
+        raise ValueError("Genesis signature is required")
 
-    body = {key: source[key] for key in (
-        "envelope_id", "ts", "actor", "intent", "target", "constraints", "parent_hash"
-    )}
-    body["approval_id"] = source.get("approval_id")
-    body["signature_b64"] = source.get("signature_b64")
+    body = {key: source[key] for key in _REQUIRED if key not in {"digest", "signature_b64"}}
     expected = hashlib.sha256(_canonical(body)).hexdigest()
     if not isinstance(source["digest"], str) or source["digest"] != expected:
         raise ValueError("Genesis envelope digest mismatch")
@@ -69,13 +83,11 @@ def decide_genesis_handoff(
     decision_id: str = "",
     now: Optional[float] = None,
 ) -> RouteDecision:
-    """Authorize a handoff only after independent verification of Gate proof.
+    """Only an independently verified Gate proof can enable an executing route.
 
-    GateAuthorization is a data contract, not a cryptographic signature.
-    The injected verifier must consult a trusted Gate-issued receipt or
-    authorization registry and bind issuer, task, expiry, and request identity.
-    The verifier must return literal True. Missing verifier, exceptions, and
-    all other values are DENY.
+    The verifier must consult a trusted Gate-issued receipt/registry and bind
+    issuer, authorization ID, task ID, expiry, and request identity. Literal
+    True is required; missing verifier, exception, or any other value denies.
     """
     verified_authorization = None
     if gate_authorization is not None and authorization_verifier is not None:
@@ -84,7 +96,6 @@ def decide_genesis_handoff(
                 verified_authorization = gate_authorization
         except Exception:
             verified_authorization = None
-
     return decide_route(
         envelope=envelope,
         auth=verified_authorization,
