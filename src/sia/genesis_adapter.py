@@ -1,13 +1,13 @@
 """Fail-closed Genesis-to-GateOne authorization adapter.
 
-Genesis v2 signs a canonical unsigned payload. Its route decision is advisory.
-This adapter verifies the v2 envelope and external trust proofs, binds actor,
+Genesis v3 signs a canonical unsigned payload. Its route decision is advisory.
+This adapter verifies the v3 envelope and external trust proofs, binds actor,
 intent and target to a Gate OperationRequest, then delegates the final decision
 to GateOne's AuthorityGate. It never grants authority itself.
 """
 from __future__ import annotations
 
-import hashlib
+from blake3 import blake3
 import hmac
 import json
 import re
@@ -19,16 +19,18 @@ from sia.authority import SovereignAuthority
 from sia.authority_adapters import CapabilityAdapter
 from sia.authority_gate import AuthorizationDecision, OperationRequest
 
-GENESIS_SCHEMA_VERSION = "sovereignty.genesis.task-envelope.v2"
+GENESIS_SCHEMA_VERSION = "sovereignty.genesis.task-envelope.v3"
+GENESIS_HASH_ALGORITHM = "BLAKE3-512"
+GENESIS_SIGNATURE_ALGORITHM = "ML-DSA-87"
 _REQUIRED_ENVELOPE_KEYS = frozenset({
-    "schema_version", "envelope_id", "ts", "actor", "intent", "target",
+    "schema_version", "hash_algorithm", "signature_algorithm", "envelope_id", "ts", "actor", "intent", "target",
     "constraints", "parent_hash", "approval_id", "signature_b64", "digest",
 })
 _REQUIRED_CONSTRAINTS = frozenset({
     "approval_id", "actor_id", "policy_epoch", "expires_at", "scope",
 })
 _ALLOWED_CONSTRAINTS = _REQUIRED_CONSTRAINTS | {"notes"}
-_HEX_256 = re.compile(r"^[0-9a-f]{64}$")
+_HEX_512 = re.compile(r"^[0-9a-f]{128}$")
 
 
 class GenesisEnvelopeError(ValueError):
@@ -85,11 +87,11 @@ def authorize_genesis_envelope(
     max_age_seconds: int = 300,
     max_future_skew_seconds: int = 30,
 ) -> GenesisGateResult:
-    """Validate Genesis v2 and obtain GateOne's independent decision.
+    """Validate Genesis v3 and obtain GateOne's independent decision.
 
-    The digest is SHA-256 over the v2 unsigned payload. signature_b64 is
+    The digest is BLAKE3-512 over the v3 unsigned payload. signature_b64 is
     intentionally excluded from that payload and verified over the resulting
-    32-byte digest. Every trust callback is mandatory and must return literal
+    64-byte digest using ML-DSA-87. Every trust callback is mandatory and must return literal
     True. There are no permissive defaults.
     """
     if not callable(signature_verifier):
@@ -115,14 +117,14 @@ def authorize_genesis_envelope(
     if isinstance(max_future_skew_seconds, bool) or not isinstance(max_future_skew_seconds, int) or max_future_skew_seconds < 0:
         raise ValueError("max_future_skew_seconds must be a non-negative integer")
     if set(envelope) != _REQUIRED_ENVELOPE_KEYS:
-        raise GenesisEnvelopeError("envelope fields do not match the strict Genesis v2 contract")
+        raise GenesisEnvelopeError("envelope fields do not match the strict Genesis v3 contract")
 
     envelope_id = envelope.get("envelope_id")
     supplied_digest = envelope.get("digest")
     if not isinstance(envelope_id, str) or not envelope_id.strip():
         raise GenesisEnvelopeError("envelope_id is required")
-    if not isinstance(supplied_digest, str) or not _HEX_256.fullmatch(supplied_digest):
-        raise GenesisEnvelopeError("digest must be 64 lowercase hexadecimal characters")
+    if not isinstance(supplied_digest, str) or not _HEX_512.fullmatch(supplied_digest):
+        raise GenesisEnvelopeError("digest must be 128 lowercase hexadecimal characters")
 
     def reject(reason: str) -> GenesisGateResult:
         evidence_recorder({
@@ -138,6 +140,10 @@ def authorize_genesis_envelope(
 
     if envelope.get("schema_version") != GENESIS_SCHEMA_VERSION:
         return reject("UNSUPPORTED_GENESIS_SCHEMA_VERSION")
+    if envelope.get("hash_algorithm") != GENESIS_HASH_ALGORITHM:
+        return reject("UNSUPPORTED_GENESIS_HASH_ALGORITHM")
+    if envelope.get("signature_algorithm") != GENESIS_SIGNATURE_ALGORITHM:
+        return reject("UNSUPPORTED_GENESIS_SIGNATURE_ALGORITHM")
 
     # The signature is not part of the signed payload; including it would
     # create a circular dependency between the digest and signature.
@@ -146,7 +152,7 @@ def authorize_genesis_envelope(
         for key in _REQUIRED_ENVELOPE_KEYS
         if key not in {"digest", "signature_b64"}
     }
-    calculated_digest = hashlib.sha256(_canonical_bytes(body)).hexdigest()
+    calculated_digest = blake3(_canonical_bytes(body)).hexdigest(length=64)
     if not hmac.compare_digest(calculated_digest, supplied_digest):
         return reject("GENESIS_DIGEST_MISMATCH")
 
@@ -175,7 +181,7 @@ def authorize_genesis_envelope(
         isinstance(item, str) and item.strip() for item in scope
     ):
         return reject("INVALID_SCOPE")
-    if not isinstance(envelope.get("parent_hash"), str) or not _HEX_256.fullmatch(envelope["parent_hash"]):
+    if not isinstance(envelope.get("parent_hash"), str) or not _HEX_512.fullmatch(envelope["parent_hash"]):
         return reject("INVALID_PARENT_HASH")
     try:
         parent_ok = parent_hash_verifier(envelope["parent_hash"])
