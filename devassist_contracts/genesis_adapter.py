@@ -1,19 +1,20 @@
 """Strict adapter for Genesis envelopes entering the Gate contract.
 
-This module translates data only. It does not verify provider signatures, mint
-GateAuthorization, or grant authority. The caller must supply a Gate-issued
-authorization. Any malformed input raises ContractError; expired input returns
-a deny decision.
+This module translates data and validates envelope structure. It does not
+verify the Genesis actor signature or mint GateAuthorization. Executing routes
+are delegated to genesis_bridge, which requires an independent Gate proof
+verifier. Missing verification always denies.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 from datetime import datetime
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from .common import ContractError, digest
-from .contracts import GateAuthorization, RouteDecision, TaskEnvelope, decide_route
+from .contracts import GateAuthorization, RouteDecision, TaskEnvelope
+from .genesis_bridge import decide_genesis_handoff
 
 _REQUIRED = frozenset({
     "envelope_id", "ts", "actor", "intent", "target", "constraints", "parent_hash"
@@ -48,17 +49,19 @@ def adapt_genesis_envelope(
     mode: str,
     gate_authorization: GateAuthorization,
     requested_route: str,
+    authorization_verifier: Callable[[GateAuthorization, TaskEnvelope], bool] | None = None,
     external_allowlist: frozenset[str] = frozenset(),
     owner_approval_id: Optional[str] = None,
     external_target: Optional[str] = None,
     decision_id: str = "",
     now: Optional[float] = None,
 ) -> tuple[TaskEnvelope, RouteDecision]:
-    """Validate and translate a Genesis envelope, then defer to Gate routing.
+    """Validate and translate a Genesis envelope, then require verified Gate proof.
 
-    mode is explicit because Genesis' current envelope schema has no mode.
-    gate_authorization must be minted by the Gate; Genesis approval fields
-    are checked for binding but are never treated as authorization themselves.
+    mode is explicit because the Genesis envelope schema has no mode.
+    The verifier must validate the Gate-issued authorization against a trusted
+    receipt/registry. A structurally valid GateAuthorization object alone is
+    never sufficient to authorize an executing route.
     """
     if not isinstance(envelope, Mapping):
         raise ContractError("Genesis envelope must be a mapping")
@@ -102,7 +105,7 @@ def adapt_genesis_envelope(
 
     try:
         parsed_expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
-        if parsed_expiry.tzinfo is None:
+        if parsed_expiry.tzinfo is None or parsed_expiry.utcoffset() is None:
             raise ValueError("timezone required")
         genesis_expiry = parsed_expiry.timestamp()
     except (ValueError, OverflowError) as exc:
@@ -143,14 +146,15 @@ def adapt_genesis_envelope(
             "Genesis approval expired",
         )
     else:
-        decision = decide_route(
+        decision = decide_genesis_handoff(
             task,
-            gate_authorization,
-            requested_route,
-            external_allowlist,
-            owner_approval_id,
-            external_target,
-            decision_id,
-            current,
+            gate_authorization=gate_authorization,
+            requested_route=requested_route,
+            authorization_verifier=authorization_verifier,
+            external_allowlist=external_allowlist,
+            owner_approval_id=owner_approval_id,
+            external_target=external_target,
+            decision_id=decision_id,
+            now=current,
         )
     return task, decision
