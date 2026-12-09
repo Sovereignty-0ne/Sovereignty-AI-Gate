@@ -47,7 +47,7 @@ def make_auth(**overrides):
         task_id="gen-1",
         allowed=True,
         expires_at=1793970000.0,
-        issued_by="sovereignty-ai-gate",
+        issued_by="gateone",
     )
     values.update(overrides)
     return GateAuthorization(**values)
