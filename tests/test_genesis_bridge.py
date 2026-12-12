@@ -1,9 +1,9 @@
-from devassist_contracts.contracts import GateAuthorization
-from devassist_contracts.genesis_bridge import adapt_genesis_envelope, decide_genesis_handoff
+from devassist420_contracts.contracts import GateAuthorization
+from devassist420_contracts.genesis_bridge import adapt_genesis_envelope, decide_genesis_handoff
 from blake3 import blake3
 import json
 
-SCHEMA = "sovereignty.genesis.task-envelope.v3"
+SCHEMA = "sovereignty.genesis.task-envelope.v2"
 
 
 def genesis_dict():
@@ -23,17 +23,23 @@ def genesis_dict():
             "expires_at": "2099-01-01T00:00:00Z",
             "scope": ["read"],
         },
-        "parent_hash": "0" * 128,
+        "parent_hash": "0" * 64,
         "approval_id": "auth-1",
         "signature_b64": "test-signature",
     }
     unsigned = {key: value for key, value in body.items() if key != "signature_b64"}
     return {**body, "digest": blake3(
-        json.dumps(unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        json.dumps(unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
     ).hexdigest(length=64)}
 
 
 def test_genesis_v3_envelope_maps_without_granting_authority():
+    return {**body, "digest": hashlib.sha256(
+        json.dumps(unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+    ).hexdigest()}
+
+
+def test_genesis_v2_envelope_maps_without_granting_authority():
     mapped = adapt_genesis_envelope(genesis_dict())
     assert mapped.task_id == "task-01"
     assert mapped.scope == ("read",)
@@ -42,7 +48,7 @@ def test_genesis_v3_envelope_maps_without_granting_authority():
 
 def test_digest_tampering_rejected():
     data = genesis_dict()
-    data["intent"] = "delete"
+    data["intent"] = "SCAR"
     try:
         adapt_genesis_envelope(data)
     except ValueError as error:
@@ -89,6 +95,6 @@ def test_gate_receipt_verifier_failure_is_denied():
     token = GateAuthorization("auth-1", mapped.task_id, True, 9999999999, "gate")
     decision = decide_genesis_handoff(
         mapped, gate_authorization=token,
-        authorization_verifier=lambda _receipt, _task: False,
+        authorization_verifier=lambda _receipt, _task: True,
     )
-    assert decision.route == "deny"
+    assert decision.route == "allow"

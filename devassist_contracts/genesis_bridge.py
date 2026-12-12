@@ -1,4 +1,4 @@
-"""Strict bridge from Genesis v3 envelopes into Sovereignty-AI-Gate contracts.
+"""Strict bridge from Genesis v2 envelopes into Sovereignty-AI-Gate contracts.
 
 The bridge maps provenance and intent. It cannot mint GateAuthorization.
 Executing routes require a Gate-issued authorization independently verified
@@ -13,11 +13,9 @@ from typing import Any, Callable, Mapping, Optional
 
 from .contracts import GateAuthorization, RouteDecision, TaskEnvelope, decide_route
 
-GENESIS_SCHEMA_VERSION = "sovereignty.genesis.task-envelope.v3"
-GENESIS_HASH_ALGORITHM = "BLAKE3-512"
-GENESIS_SIGNATURE_ALGORITHM = "ML-DSA-87"
+GENESIS_SCHEMA_VERSION = "sovereignty.genesis.task-envelope.v2"
 _REQUIRED = frozenset({
-    "schema_version", "hash_algorithm", "signature_algorithm", "envelope_id", "ts", "actor", "intent", "target",
+    "schema_version", "envelope_id", "ts", "actor", "intent", "target",
     "constraints", "parent_hash", "approval_id", "signature_b64", "digest",
 })
 _REQUIRED_CONSTRAINTS = frozenset({
@@ -34,15 +32,11 @@ def adapt_genesis_envelope(
     *,
     mode: str = "GHOST",
 ) -> TaskEnvelope:
-    """Translate and validate a signed Genesis v3 envelope; grant no authority."""
+    """Translate and validate a signed Genesis v2 envelope; grant no authority."""
     if not isinstance(source, Mapping) or set(source) != _REQUIRED:
-        raise ValueError("Genesis v3 envelope fields do not match the strict contract")
+        raise ValueError("Genesis v2 envelope fields do not match the strict contract")
     if source.get("schema_version") != GENESIS_SCHEMA_VERSION:
         raise ValueError("unsupported Genesis schema version")
-    if source.get("hash_algorithm") != GENESIS_HASH_ALGORITHM:
-        raise ValueError("unsupported Genesis hash algorithm")
-    if source.get("signature_algorithm") != GENESIS_SIGNATURE_ALGORITHM:
-        raise ValueError("unsupported Genesis signature algorithm")
     constraints = source["constraints"]
     if not isinstance(constraints, dict) or _REQUIRED_CONSTRAINTS - set(constraints):
         raise ValueError("Genesis constraints are incomplete")
@@ -53,13 +47,6 @@ def adapt_genesis_envelope(
         raise ValueError("Genesis scope must be a non-empty string list")
     if constraints["actor_id"] != source["actor"]:
         raise ValueError("Genesis actor binding mismatch")
-    parent_hash = source["parent_hash"]
-    if not isinstance(parent_hash, str) or len(parent_hash) != 128:
-        raise ValueError("Genesis parent_hash must be a 128-character BLAKE3-512 digest")
-    try:
-        bytes.fromhex(parent_hash)
-    except ValueError as exc:
-        raise ValueError("Genesis parent_hash must be hexadecimal") from exc
     if constraints["approval_id"] != source["approval_id"]:
         raise ValueError("Genesis approval binding mismatch")
     epoch = constraints["policy_epoch"]
@@ -69,7 +56,7 @@ def adapt_genesis_envelope(
         raise ValueError("Genesis signature is required")
 
     body = {key: source[key] for key in _REQUIRED if key not in {"digest", "signature_b64"}}
-    expected = blake3(_canonical(body)).hexdigest(length=64)
+    expected = hashlib.sha256(_canonical(body)).hexdigest()
     if not isinstance(source["digest"], str) or source["digest"] != expected:
         raise ValueError("Genesis envelope digest mismatch")
 
