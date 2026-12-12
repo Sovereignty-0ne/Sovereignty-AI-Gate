@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: gate-receipt-pqc-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   verify-gateone-receipt:
