@@ -53,6 +53,8 @@ class PersistentSCARLedger:
             raise ValueError("Persistent SCAR requires a non-empty identity_id")
         if not isinstance(root_of_trust, RootOfTrust):
             raise TypeError("root_of_trust must be a RootOfTrust instance")
+        if not hasattr(os, "O_NOFOLLOW"):
+            raise PersistentSCARLedgerError("platform lacks O_NOFOLLOW; refusing unsafe SCAR file access")
         self._identity_id = identity_id
         self._root = root_of_trust
         self._path = Path(storage_path).expanduser()
@@ -148,7 +150,7 @@ class PersistentSCARLedger:
 
             def __enter__(self):
                 flags = os.O_CREAT | os.O_RDWR
-                flags |= getattr(os, "O_NOFOLLOW", 0)
+                flags |= os.O_NOFOLLOW
                 self.fd = os.open(self.path, flags, 0o600)
                 info = os.fstat(self.fd)
                 if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
@@ -169,7 +171,7 @@ class PersistentSCARLedger:
 
     def _open_ledger_for_append(self) -> int:
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
-        flags |= getattr(os, "O_NOFOLLOW", 0)
+        flags |= os.O_NOFOLLOW
         fd = os.open(self._path, flags, 0o600)
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
@@ -181,7 +183,7 @@ class PersistentSCARLedger:
 
     def _reload_locked(self) -> None:
         try:
-            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            flags = os.O_RDONLY | os.O_NOFOLLOW
             fd = os.open(self._path, flags)
         except FileNotFoundError:
             self._ledger = SCARLedger(identity_id=self._identity_id, root_of_trust=self._root)
