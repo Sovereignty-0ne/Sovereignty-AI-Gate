@@ -12,7 +12,11 @@ from sovereignty_core.audit.merkle import (
     hash_pair,
     verify_merkle_proof,
 )
-from sovereignty_core.audit.persistent_scar import (\n    PersistentSCARLedger,\n    PersistentSCARLedgerError,\n)\nfrom sovereignty_core.audit.scar import (
+from sovereignty_core.audit.persistent_scar import (
+    PersistentSCARLedger,
+    PersistentSCARLedgerError,
+)
+from sovereignty_core.audit.scar import (
     GENESIS_EVENT_HASH,
     SCARActor,
     SCARAttestation,
@@ -23,7 +27,9 @@ from sovereignty_core.audit.persistent_scar import (\n    PersistentSCARLedger,\
 )
 
 __all__ = [
-    "PersistentSCARLedger",\n    "PersistentSCARLedgerError",\n    "MerkleError",
+    "PersistentSCARLedger",
+    "PersistentSCARLedgerError",
+    "MerkleError",
     "MerkleProof",
     "MerkleTree",
     "GENESIS_EVENT_HASH",
