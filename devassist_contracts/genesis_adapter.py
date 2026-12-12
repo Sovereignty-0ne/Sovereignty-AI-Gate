@@ -6,7 +6,7 @@ Executing routes still require an independently verified GateAuthorization.
 """
 from __future__ import annotations
 
-import hashlib
+from blake3 import blake3
 import json
 from datetime import datetime
 from typing import Callable, Mapping, Optional
@@ -34,7 +34,7 @@ def _genesis_digest(envelope: Mapping[str, object]) -> str:
         if key not in {"digest", "signature_b64"}
     }
     canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return blake3(canonical.encode("utf-8")).hexdigest(length=64)
 
 
 def adapt_genesis_envelope(
@@ -66,8 +66,8 @@ def adapt_genesis_envelope(
             raise ContractError(f"{field} must be a non-empty string")
 
     parent_hash = envelope["parent_hash"]
-    if len(parent_hash) != 64 or any(c not in "0123456789abcdef" for c in parent_hash.lower()):
-        raise ContractError("parent_hash must be a 64-character SHA-256 hex digest")
+    if len(parent_hash) != 128 or any(c not in "0123456789abcdef" for c in parent_hash.lower()):
+        raise ContractError("parent_hash must be a 128-character BLAKE3-512 hex digest")
 
     constraints = envelope["constraints"]
     if not isinstance(constraints, dict):

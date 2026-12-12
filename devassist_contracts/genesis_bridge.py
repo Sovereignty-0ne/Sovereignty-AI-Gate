@@ -6,7 +6,7 @@ by an injected trusted-registry verifier. Missing or failed verification denies.
 """
 from __future__ import annotations
 
-import hashlib
+from blake3 import blake3
 import json
 from datetime import datetime
 from typing import Any, Callable, Mapping, Optional
@@ -67,7 +67,7 @@ def adapt_genesis_envelope(
         scope=tuple(scope),
         mode=mode,
         created_at=source["ts"],
-        payload_hash="sha256:" + expected,
+        payload_hash="blake3-512:" + expected,
     )
 
 
