@@ -4,8 +4,8 @@ on:
   pull_request:
     branches: ["main"]
     paths:
-      - "devassist_contracts/gate_receipt.py"
-      - "devassist_contracts/contracts.py"
+      - "devassist420_contracts/gate_receipt.py"
+      - "devassist420_contracts/contracts.py"
       - "tests/test_gate_receipt.py"
       - "pyproject.toml"
       - ".github/workflows/gate-receipt-pqc.yml"
