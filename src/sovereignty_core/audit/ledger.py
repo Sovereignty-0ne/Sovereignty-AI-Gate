@@ -1,6 +1,10 @@
 """Backward-compatible imports for the dedicated SCAR audit module."""
 
-from sovereignty_core.audit.persistent_scar import (\n    PersistentSCARLedger,\n    PersistentSCARLedgerError,\n)\nfrom sovereignty_core.audit.scar import (
+from sovereignty_core.audit.persistent_scar import (
+    PersistentSCARLedger,
+    PersistentSCARLedgerError,
+)
+from sovereignty_core.audit.scar import (
     GENESIS_EVENT_HASH,
     SCARActor,
     SCARAttestation,
@@ -11,7 +15,9 @@ from sovereignty_core.audit.persistent_scar import (\n    PersistentSCARLedger,\
 )
 
 __all__ = [
-    "PersistentSCARLedger",\n    "PersistentSCARLedgerError",\n    "GENESIS_EVENT_HASH",
+    "PersistentSCARLedger",
+    "PersistentSCARLedgerError",
+    "GENESIS_EVENT_HASH",
     "SCARActor",
     "SCARAttestation",
     "SCAREvent",
