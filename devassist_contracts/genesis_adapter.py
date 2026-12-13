@@ -16,8 +16,9 @@ from .contracts import GateAuthorization, RouteDecision, TaskEnvelope
 from .genesis_bridge import GENESIS_SCHEMA_VERSION, decide_genesis_handoff
 
 _REQUIRED = frozenset({
-    "schema_version", "envelope_id", "ts", "actor", "intent", "target",
-    "constraints", "parent_hash", "approval_id", "signature_b64", "digest",
+    "schema_version", "hash_algorithm", "signature_algorithm", "envelope_id",
+    "ts", "actor", "intent", "target", "constraints", "parent_hash",
+    "approval_id", "signature_b64", "digest",
 })
 _ALLOWED_CONSTRAINTS = frozenset({
     "approval_id", "actor_id", "policy_epoch", "expires_at", "scope", "notes"
@@ -125,7 +126,7 @@ def adapt_genesis_envelope(
         scope=tuple(scope),
         mode=mode,
         created_at=envelope["ts"],
-        payload_hash=digest(dict(envelope)),
+        payload_hash="blake3-512:" + blake3(json.dumps(dict(envelope), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(length=64),
     )
 
     current = datetime.now().timestamp() if now is None else now
