@@ -13,10 +13,11 @@ from typing import Any, Callable, Mapping, Optional
 
 from .contracts import GateAuthorization, RouteDecision, TaskEnvelope, decide_route
 
-GENESIS_SCHEMA_VERSION = "sovereignty.genesis.task-envelope.v2"
+GENESIS_SCHEMA_VERSION = "sovereignty.genesis.task-envelope.v3"
 _REQUIRED = frozenset({
-    "schema_version", "envelope_id", "ts", "actor", "intent", "target",
-    "constraints", "parent_hash", "approval_id", "signature_b64", "digest",
+    "schema_version", "hash_algorithm", "signature_algorithm", "envelope_id",
+    "ts", "actor", "intent", "target", "constraints", "parent_hash",
+    "approval_id", "signature_b64", "digest",
 })
 _REQUIRED_CONSTRAINTS = frozenset({
     "approval_id", "actor_id", "policy_epoch", "expires_at", "scope",
@@ -37,6 +38,8 @@ def adapt_genesis_envelope(
         raise ValueError("Genesis v2 envelope fields do not match the strict contract")
     if source.get("schema_version") != GENESIS_SCHEMA_VERSION:
         raise ValueError("unsupported Genesis schema version")
+    if source.get("hash_algorithm") != "BLAKE3-512" or source.get("signature_algorithm") != "ML-DSA-87":
+        raise ValueError("Genesis v3 cryptographic profile mismatch")
     constraints = source["constraints"]
     if not isinstance(constraints, dict) or _REQUIRED_CONSTRAINTS - set(constraints):
         raise ValueError("Genesis constraints are incomplete")
@@ -56,7 +59,7 @@ def adapt_genesis_envelope(
         raise ValueError("Genesis signature is required")
 
     body = {key: source[key] for key in _REQUIRED if key not in {"digest", "signature_b64"}}
-    expected = hashlib.sha256(_canonical(body)).hexdigest()
+    expected = blake3(_canonical(body)).hexdigest(length=64)
     if not isinstance(source["digest"], str) or source["digest"] != expected:
         raise ValueError("Genesis envelope digest mismatch")
 
@@ -67,7 +70,7 @@ def adapt_genesis_envelope(
         scope=tuple(scope),
         mode=mode,
         created_at=source["ts"],
-        payload_hash="blake3-512:" + expected,
+        payload_hash="blake3-512:" + blake3(_canonical(dict(source))).hexdigest(length=64),
     )
 
 
