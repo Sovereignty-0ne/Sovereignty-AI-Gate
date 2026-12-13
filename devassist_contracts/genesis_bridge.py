@@ -70,7 +70,7 @@ def adapt_genesis_envelope(
         scope=tuple(scope),
         mode=mode,
         created_at=source["ts"],
-        payload_hash="blake3-512:" + blake3(_canonical(dict(source))).hexdigest(length=64),
+        payload_hash="blake3-512:" + source["digest"],
     )
 
 
@@ -93,7 +93,11 @@ def decide_genesis_handoff(
     True is required; missing verifier, exception, or any other value denies.
     """
     verified_authorization = None
-    if gate_authorization is not None and authorization_verifier is not None:
+    if (
+        gate_authorization is not None
+        and gate_authorization.task_digest == envelope.payload_hash
+        and authorization_verifier is not None
+    ):
         try:
             if authorization_verifier(gate_authorization, envelope) is True:
                 verified_authorization = gate_authorization
