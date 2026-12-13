@@ -1,12 +1,14 @@
-from devassist420_contracts.contracts import GateAuthorization
-from devassist420_contracts.genesis_bridge import adapt_genesis_envelope, decide_genesis_handoff
-from blake3 import blake3
 import json
 
-SCHEMA = "sovereignty.genesis.task-envelope.v2"
+from blake3 import blake3
+
+from devassist_contracts.contracts import GateAuthorization
+from devassist_contracts.genesis_bridge import adapt_genesis_envelope, decide_genesis_handoff
+
+SCHEMA = "sovereignty.genesis.task-envelope.v3"
 
 
-def genesis_dict():
+def genesis_dict(**overrides):
     body = {
         "schema_version": SCHEMA,
         "hash_algorithm": "BLAKE3-512",
@@ -23,32 +25,40 @@ def genesis_dict():
             "expires_at": "2099-01-01T00:00:00Z",
             "scope": ["read"],
         },
-        "parent_hash": "0" * 64,
+        "parent_hash": "0" * 128,
         "approval_id": "auth-1",
-        "signature_b64": "test-signature",
+        "signature_b64": "owner-signature-placeholder",
     }
-    unsigned = {key: value for key, value in body.items() if key != "signature_b64"}
-    return {**body, "digest": blake3(
-        json.dumps(unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
-    ).hexdigest(length=64)}
+    body.update(overrides)
+    unsigned = {key: value for key, value in body.items() if key not in {"digest", "signature_b64"}}
+    body["digest"] = blake3(
+        json.dumps(unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest(length=64)
+    return body
 
 
-def test_genesis_v3_envelope_maps_without_granting_authority():
-    return {**body, "digest": hashlib.sha256(
-        json.dumps(unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
-    ).hexdigest()}
+def gate_auth(**overrides):
+    values = {
+        "auth_id": "auth-1",
+        "task_id": "task-01",
+        "allowed": True,
+        "expires_at": 4070908700.0,
+        "issued_by": "gateone",
+    }
+    values.update(overrides)
+    return GateAuthorization(**values)
 
 
-def test_genesis_v2_envelope_maps_without_granting_authority():
-    mapped = adapt_genesis_envelope(genesis_dict())
+def test_genesis_v3_envelope_maps_with_bounded_provenance():
+    mapped = adapt_genesis_envelope(genesis_dict(), mode="GHOST")
     assert mapped.task_id == "task-01"
     assert mapped.scope == ("read",)
     assert mapped.payload_hash.startswith("blake3-512:")
 
 
-def test_digest_tampering_rejected():
+def test_digest_tampering_is_rejected():
     data = genesis_dict()
-    data["intent"] = "SCAR"
+    data["intent"] = "tampered"
     try:
         adapt_genesis_envelope(data)
     except ValueError as error:
@@ -65,36 +75,69 @@ def test_missing_gate_authorization_denies_execution():
 
 def test_wrong_task_gate_authorization_denies_execution():
     mapped = adapt_genesis_envelope(genesis_dict())
-    token = GateAuthorization("auth-1", "different-task", True, 9999999999, "gate")
+    token = gate_auth(task_id="different-task")
     decision = decide_genesis_handoff(mapped, gate_authorization=token)
     assert decision.route == "deny"
 
 
 def test_task_bound_gate_authorization_allows_local_route_only_with_verifier():
     mapped = adapt_genesis_envelope(genesis_dict())
-    token = GateAuthorization("auth-1", mapped.task_id, True, 9999999999, "gate")
+    token = gate_auth()
     decision = decide_genesis_handoff(
         mapped,
         gate_authorization=token,
+        requested_route="runtime_local",
         authorization_verifier=lambda receipt, task: (
-            receipt.auth_id == "auth-1" and receipt.task_id == task.task_id
+            receipt.issued_by == "gateone"
+            and receipt.auth_id == "auth-1"
+            and receipt.task_id == task.task_id
+            and receipt.allowed is True
         ),
+        now=1793966400.0,
     )
     assert decision.route == "runtime_local"
 
 
 def test_gate_receipt_without_crypto_verifier_is_denied():
     mapped = adapt_genesis_envelope(genesis_dict())
-    token = GateAuthorization("auth-1", mapped.task_id, True, 9999999999, "gate")
-    decision = decide_genesis_handoff(mapped, gate_authorization=token)
+    decision = decide_genesis_handoff(mapped, gate_authorization=gate_auth())
     assert decision.route == "deny"
 
 
 def test_gate_receipt_verifier_failure_is_denied():
     mapped = adapt_genesis_envelope(genesis_dict())
-    token = GateAuthorization("auth-1", mapped.task_id, True, 9999999999, "gate")
     decision = decide_genesis_handoff(
-        mapped, gate_authorization=token,
-        authorization_verifier=lambda _receipt, _task: True,
+        mapped,
+        gate_authorization=gate_auth(),
+        authorization_verifier=lambda _receipt, _task: False,
+        now=1793966400.0,
     )
-    assert decision.route == "allow"
+    assert decision.route == "deny"
+
+
+def test_genesis_external_route_requires_owner_approval():
+    mapped = adapt_genesis_envelope(genesis_dict(), mode="HYBRID")
+    token = gate_auth()
+    verifier = lambda receipt, task: receipt.task_id == task.task_id and receipt.allowed is True
+    denied = decide_genesis_handoff(
+        mapped,
+        gate_authorization=token,
+        requested_route="runtime_external",
+        authorization_verifier=verifier,
+        external_allowlist=frozenset({"api.example"}),
+        external_target="api.example",
+        now=1793966400.0,
+    )
+    assert denied.route == "escalate"
+
+    allowed = decide_genesis_handoff(
+        mapped,
+        gate_authorization=token,
+        requested_route="runtime_external",
+        authorization_verifier=verifier,
+        external_allowlist=frozenset({"api.example"}),
+        owner_approval_id="owner-approval-1",
+        external_target="api.example",
+        now=1793966400.0,
+    )
+    assert allowed.route == "runtime_external"
