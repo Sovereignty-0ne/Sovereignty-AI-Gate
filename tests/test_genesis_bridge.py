@@ -44,6 +44,7 @@ def gate_auth(**overrides):
         "allowed": True,
         "expires_at": 4070908700.0,
         "issued_by": "gateone",
+        "task_digest": "blake3-512:" + genesis_dict()["digest"],
     }
     values.update(overrides)
     return GateAuthorization(**values)
@@ -92,6 +93,7 @@ def test_task_bound_gate_authorization_allows_local_route_only_with_verifier():
             and receipt.auth_id == "auth-1"
             and receipt.task_id == task.task_id
             and receipt.allowed is True
+            and receipt.task_digest == task.payload_hash
         ),
         now=1793966400.0,
     )
@@ -118,7 +120,11 @@ def test_gate_receipt_verifier_failure_is_denied():
 def test_genesis_external_route_requires_owner_approval():
     mapped = adapt_genesis_envelope(genesis_dict(), mode="HYBRID")
     token = gate_auth()
-    verifier = lambda receipt, task: receipt.task_id == task.task_id and receipt.allowed is True
+    verifier = lambda receipt, task: (
+        receipt.task_id == task.task_id
+        and receipt.allowed is True
+        and receipt.task_digest == task.payload_hash
+    )
     denied = decide_genesis_handoff(
         mapped,
         gate_authorization=token,
