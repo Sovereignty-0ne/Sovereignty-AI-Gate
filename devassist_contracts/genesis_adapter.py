@@ -117,7 +117,10 @@ def adapt_genesis_envelope(
 
     supplied_digest = envelope["digest"]
     if not isinstance(supplied_digest, str) or supplied_digest != _genesis_digest(envelope):
-        raise ContractError("Genesis v2 envelope digest mismatch")
+        raise ContractError("Genesis v3 envelope digest mismatch")
+    expected_task_digest = "blake3-512:" + supplied_digest
+    if gate_authorization.task_digest != expected_task_digest:
+        raise ContractError("Gate authorization task_digest does not match Genesis envelope digest")
 
     task = TaskEnvelope(
         task_id=envelope["envelope_id"],
@@ -126,7 +129,7 @@ def adapt_genesis_envelope(
         scope=tuple(scope),
         mode=mode,
         created_at=envelope["ts"],
-        payload_hash="blake3-512:" + blake3(json.dumps(dict(envelope), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(length=64),
+        payload_hash="blake3-512:" + supplied_digest,
     )
 
     current = datetime.now().timestamp() if now is None else now
