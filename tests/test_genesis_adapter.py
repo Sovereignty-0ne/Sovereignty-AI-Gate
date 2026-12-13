@@ -49,6 +49,7 @@ def make_auth(**overrides):
         "allowed": True,
         "expires_at": 4070908700.0,
         "issued_by": "gateone",
+        "task_digest": "blake3-512:" + make_envelope()["digest"],
     }
     values.update(overrides)
     return GateAuthorization(**values)
@@ -60,6 +61,7 @@ def valid_verifier(receipt, task):
         and receipt.allowed is True
         and receipt.auth_id == "gate-auth-1"
         and receipt.task_id == task.task_id
+        and receipt.task_digest == task.payload_hash
     )
 
 
@@ -170,7 +172,10 @@ def test_expired_genesis_approval_denies():
         json.dumps(unsigned_body(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     ).hexdigest(length=64)
     _, decision = adapt_genesis_envelope(
-        value, mode="HYBRID", gate_authorization=make_auth(expires_at=1793960000.0),
+        value, mode="HYBRID", gate_authorization=make_auth(
+            task_digest="blake3-512:" + value["digest"],
+            expires_at=1793960000.0,
+        ),
         requested_route="runtime_local", authorization_verifier=valid_verifier,
         now=1793966400.0,
     )
