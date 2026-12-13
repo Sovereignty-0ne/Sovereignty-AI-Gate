@@ -13,7 +13,7 @@ from devassist_contracts.gate_receipt import verify_gate_authorization_receipt
 
 def _signed_receipt(sign, now):
     unsigned = {
-        "schema_version": "sovereignty.gate.authorization.v1",
+        "schema_version": "sovereignty.gate.authorization.v2",
         "hash_algorithm": "BLAKE3-512",
         "signature_algorithm": "ML-DSA-87",
         "issuer": "gateone",
@@ -28,6 +28,7 @@ def _signed_receipt(sign, now):
         "evidence_sequence": 12,
         "issued_at": now.isoformat(),
         "expires_at": (now + timedelta(minutes=2)).isoformat(),
+        "task_digest": "blake3-512:" + ("a" * 128),
     }
     canonical = json.dumps(
         unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False
