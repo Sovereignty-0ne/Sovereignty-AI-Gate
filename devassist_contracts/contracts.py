@@ -59,6 +59,7 @@ class GateAuthorization(_Contract):
     expires_at: float
     issued_by: str
     signed_payload_json: str = ""
+    task_digest: str = ""
 
     @classmethod
     def from_signed_receipt(cls, receipt: Mapping[str, Any]) -> "GateAuthorization":
@@ -68,7 +69,7 @@ class GateAuthorization(_Contract):
             "schema_version", "hash_algorithm", "signature_algorithm", "issuer",
             "audiences", "task_id", "authorization_id", "allowed", "actor_id",
             "capability_id", "scopes", "policy_hash", "evidence_sequence",
-            "issued_at", "expires_at", "digest", "signature_b64",
+            "issued_at", "expires_at", "task_digest", "digest", "signature_b64",
         }
         if set(receipt) != required:
             raise ContractError("Gate receipt fields do not match the signed receipt contract")
@@ -85,6 +86,7 @@ class GateAuthorization(_Contract):
             expires_at=expiry.timestamp(),
             issued_by=str(receipt["issuer"]),
             signed_payload_json=json.dumps(dict(receipt), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+            task_digest=str(receipt["task_digest"]),
         )
 
     def is_valid_for(self, task_id: str, now: Optional[float] = None) -> bool:
