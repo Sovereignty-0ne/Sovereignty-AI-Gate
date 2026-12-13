@@ -28,7 +28,7 @@ devassist_contracts = "devassist_contracts"
 
 [tool.setuptools.packages.find]
 where = ["src", "."]
-include = ["sia*", "devassist_contracts*"]
+include = ["sia*", "sovereignty_core*", "devassist_contracts*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
