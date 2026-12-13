@@ -84,3 +84,24 @@ def test_unsigned_gate_authorization_object_is_not_a_signed_receipt():
         receipt, _task(), public_key_b64="AA==",
         expected_audience="sovereignty-ai-gate",
     ) is False
+
+
+def test_gate_authorization_verifier_consumes_signed_receipt_once(tmp_path):
+    oqs = pytest.importorskip("oqs", reason="ML-DSA-87 backend unavailable")
+    from devassist_contracts.gate_receipt import (
+        SQLiteGateReceiptReplayStore,
+        make_gate_authorization_verifier,
+    )
+
+    now = datetime.now(timezone.utc)
+    with oqs.Signature("ML-DSA-87") as signer:
+        public_key = signer.generate_keypair()
+        payload = _signed_receipt(signer.sign, now)
+        receipt = GateAuthorization.from_signed_receipt(payload)
+        verifier = make_gate_authorization_verifier(
+            base64.b64encode(public_key).decode("ascii"),
+            expected_audience="sovereignty-ai-gate",
+            replay_store=SQLiteGateReceiptReplayStore(tmp_path / "replay.sqlite3"),
+        )
+        assert verifier(receipt, _task()) is True
+        assert verifier(receipt, _task()) is False
