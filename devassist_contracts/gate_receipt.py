@@ -18,7 +18,7 @@ from blake3 import blake3
 
 from .contracts import GateAuthorization, TaskEnvelope
 
-RECEIPT_SCHEMA = "sovereignty.gate.authorization.v1"
+RECEIPT_SCHEMA = "sovereignty.gate.authorization.v2"
 HASH_ALGORITHM = "BLAKE3-512"
 SIGNATURE_ALGORITHM = "ML-DSA-87"
 
@@ -43,7 +43,7 @@ def verify_gate_authorization_receipt(
             "schema_version", "hash_algorithm", "signature_algorithm", "issuer",
             "audiences", "task_id", "authorization_id", "allowed", "actor_id",
             "capability_id", "scopes", "policy_hash", "evidence_sequence",
-            "issued_at", "expires_at", "digest", "signature_b64",
+            "issued_at", "expires_at", "task_digest", "digest", "signature_b64",
         }
         if not isinstance(payload, dict) or set(payload) != required:
             return False
@@ -56,6 +56,8 @@ def verify_gate_authorization_receipt(
         if expected_audience not in payload["audiences"]:
             return False
         if payload["task_id"] != task.task_id or receipt.task_id != task.task_id:
+            return False
+        if payload["task_digest"] != task.payload_hash or receipt.task_digest != task.payload_hash:
             return False
         if payload["authorization_id"] != receipt.auth_id or receipt.issued_by != "gateone":
             return False
