@@ -1,6 +1,6 @@
-"""Strict Genesis v2 adapter for the Sovereignty-AI-Gate contract.
+"""Strict Genesis v3 adapter for the Sovereignty-AI-Gate contract.
 
-This module translates a signed Genesis v2 envelope and validates its
+This module translates a signed Genesis v3 envelope and validates its
 structure/digest. GateOne performs the Genesis actor signature verification.
 Executing routes still require an independently verified GateAuthorization.
 """
@@ -11,7 +11,7 @@ import json
 from datetime import datetime
 from typing import Callable, Mapping, Optional
 
-from .common import ContractError, digest
+from .common import ContractError
 from .contracts import GateAuthorization, RouteDecision, TaskEnvelope
 from .genesis_bridge import GENESIS_SCHEMA_VERSION, decide_genesis_handoff
 
@@ -56,7 +56,7 @@ def adapt_genesis_envelope(
         raise ContractError("Genesis envelope must be a mapping")
     missing = _REQUIRED - set(envelope)
     if missing:
-        raise ContractError(f"Genesis v2 envelope missing fields: {sorted(missing)}")
+        raise ContractError(f"Genesis v3 envelope missing fields: {sorted(missing)}")
     if set(envelope) != _REQUIRED:
         raise ContractError("Genesis v2 envelope fields do not match the strict contract")
     if envelope["schema_version"] != GENESIS_SCHEMA_VERSION:
