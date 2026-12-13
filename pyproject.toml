@@ -24,9 +24,11 @@ pqc = [
 
 [tool.setuptools.package-dir]
 "" = "src"
+devassist_contracts = "devassist_contracts"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["src", "."]
+include = ["sia*", "devassist_contracts*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
