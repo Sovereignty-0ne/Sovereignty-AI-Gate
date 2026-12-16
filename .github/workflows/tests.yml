@@ -1,33 +1,21 @@
-name: Python Tests
+# DISABLED per owner order 2026-12-16
+# "Not doing tests anymore. We deploy. We pick up the package. We fucking launch."
+# Syntax gate lives in python-package.yml (compileall).
+# This file kept only as historical marker so the workflow name does not resurrect.
+
+name: Python Tests (DISABLED)
 
 on:
-  push:
-    branches: [main, master]
-  pull_request:
+  workflow_dispatch:  # manual only — never auto-run
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  disabled:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.14"
-      - name: Install CI dependencies
+      - name: Tests disabled
         run: |
-          python -m pip install -r requirements.txt
-          python -m pip install --upgrade pip
-          python -m pip install --no-deps -e .
-      - name: Run maintained contract, Genesis adapter, and RFC tests
-        run: |
-          python -m pytest -q \
-            tests/test_devassist420_contracts.py \
-            tests/test_devassist420_naming.py \
-            tests/test_genesis_adapter.py \
-            tests/test_genesis_bridge.py \
-            RFC/test_rfc*.py
+          echo "Pytest workflow disabled by owner. Syntax gate only."
+          exit 0

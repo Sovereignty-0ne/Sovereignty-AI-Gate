@@ -1,0 +1,374 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sovereignty.invalid/schemas/recovery-surfaces.schema.json",
+  "title": "Recovery Surface Contracts",
+  "description": "Structural contracts for project, library, and session recovery. Runtime authorization and cryptographic verification are enforced separately.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/projectRecovery"
+    },
+    {
+      "$ref": "#/$defs/libraryRecovery"
+    },
+    {
+      "$ref": "#/$defs/sessionRecovery"
+    }
+  ],
+  "$defs": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "PASS",
+        "FAIL",
+        "NOT_RUN",
+        "BLOCKED",
+        "UNPROVEN",
+        "QUARANTINED"
+      ]
+    },
+    "digest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "value"
+      ],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "key_id",
+        "status"
+      ],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "evidence_ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "status"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": [
+            "INVENTORY",
+            "INTEGRITY",
+            "SYNTAX_SCHEMA",
+            "UNIT_CONTRACT_TESTS",
+            "BEHAVIORAL",
+            "SCAR_APPEND",
+            "OWNER_ACCEPT"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "details": {
+          "type": "string"
+        }
+      }
+    },
+    "ownerAccept": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required",
+        "granted"
+      ],
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "granted": {
+          "type": "boolean"
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accepted_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accepted_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "baseRecord": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "record_id",
+        "surface",
+        "status",
+        "created_at",
+        "gates"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "record_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "surface": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gate"
+          }
+        },
+        "owner_accept": {
+          "$ref": "#/$defs/ownerAccept"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "projectRecovery": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/baseRecord"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "const": "PROJECT"
+            },
+            "scope": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "repository_working_tree",
+                  "tracked_files",
+                  "workflow_definitions",
+                  "scar_events",
+                  "signatures"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "checkpoint": {
+              "$ref": "#/$defs/digest"
+            },
+            "signatures": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/signature"
+              }
+            },
+            "quarantined_items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "recovery_action": {
+              "type": "string",
+              "enum": [
+                "INVENTORY",
+                "INTEGRITY_CHECK",
+                "QUARANTINE",
+                "RESTORE_CHECKPOINT",
+                "RESTORE_DELIVERY_PACKAGE",
+                "NONE"
+              ]
+            }
+          },
+          "required": [
+            "scope",
+            "recovery_action"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "libraryRecovery": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/baseRecord"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "const": "LIBRARY"
+            },
+            "components": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "component_id",
+                  "provenance_status"
+                ],
+                "properties": {
+                  "component_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "pinned_digest": {
+                    "$ref": "#/$defs/digest"
+                  },
+                  "observed_digest": {
+                    "$ref": "#/$defs/digest"
+                  },
+                  "provenance_status": {
+                    "$ref": "#/$defs/status"
+                  },
+                  "source_ref": {
+                    "type": "string"
+                  }
+                }
+              },
+              "minItems": 1
+            },
+            "recovery_action": {
+              "type": "string",
+              "enum": [
+                "PROVENANCE_CHECK",
+                "REHYDRATE_SIGNED_DELIVERY",
+                "RUN_SYNTAX_GATES",
+                "RUN_UNIT_GATES",
+                "NONE"
+              ]
+            },
+            "replacement_authorized": {
+              "type": "boolean",
+              "const": false
+            }
+          },
+          "required": [
+            "components",
+            "recovery_action"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "sessionRecovery": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/baseRecord"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "const": "SESSION"
+            },
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "last_sealed_checkpoint": {
+              "$ref": "#/$defs/digest"
+            },
+            "hash_chain_status": {
+              "$ref": "#/$defs/status"
+            },
+            "scar_row_status": {
+              "$ref": "#/$defs/status"
+            },
+            "open_leases": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            },
+            "resume_status": {
+              "$ref": "#/$defs/status"
+            },
+            "recovery_action": {
+              "type": "string",
+              "enum": [
+                "LOAD_SEALED_CHECKPOINT",
+                "VERIFY_HASH_CHAIN",
+                "RESUME_VERIFIED_STATE",
+                "TERMINATE_WITHOUT_EVIDENCE",
+                "NONE"
+              ]
+            }
+          },
+          "required": [
+            "session_id",
+            "hash_chain_status",
+            "scar_row_status",
+            "resume_status",
+            "recovery_action"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

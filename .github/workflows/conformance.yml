@@ -1,27 +1,20 @@
-name: Conformance Checks
+# DISABLED per owner order 2026-12-16
+# "Not doing tests anymore. We deploy. We pick up the package. We fucking launch."
+# Syntax gate lives in python-package.yml (compileall + flake8).
+
+name: Conformance Checks (DISABLED)
 
 on:
-  push:
-  pull_request:
+  workflow_dispatch:  # manual only — never auto-run
 
 permissions:
   contents: read
 
 jobs:
-  conformance:
+  disabled:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.14"
-      - name: Install SIA package and test dependencies
+      - name: Conformance tests disabled
         run: |
-          python -m pip install --disable-pip-version-check --upgrade pip
-          python -m pip install --disable-pip-version-check -e ".[dev]"
-      - name: Run RFC conformance tests
-        run: |
-          test -n "$(find RFC -maxdepth 1 -type f -name 'test_rfc*.py' -print -quit)"
-          python -m pytest -q RFC/test_rfc*.py
+          echo "Conformance pytest disabled by owner. Syntax gate only."
+          exit 0
