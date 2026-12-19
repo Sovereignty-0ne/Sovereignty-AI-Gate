@@ -13,7 +13,7 @@ from sia.utils.hashing import hash_object
 
 REQUIRED_FIELDS = {
     "bundle_id", "created_by", "payload", "payload_hash",
-    "signature", "schema_version",
+    "signature", "schema_version", "hash_algorithm", "signature_algorithm",
 }
 
 
@@ -43,6 +43,12 @@ def validate_bundle(bundle: ExportBundle) -> None:
             codes.E_EXPORT_SCHEMA_INVALID,
             f"Unsupported export schema version '{d['schema_version']}'.",
         )
+
+    # Algorithm identifiers are strict; no legacy or silent fallback.
+    if d["hash_algorithm"] != "BLAKE3-512":
+        raise ExportError(codes.E_EXPORT_SCHEMA_INVALID, "unsupported hash algorithm")
+    if d["signature_algorithm"] != "ML-DSA-87":
+        raise ExportError(codes.E_EXPORT_SCHEMA_INVALID, "unsupported signature algorithm")
 
     # Non-empty required strings
     for field_name in ("bundle_id", "created_by", "payload_hash", "signature"):

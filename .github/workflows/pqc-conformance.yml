@@ -1,0 +1,48 @@
+name: PQC Conformance
+
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-wheel:
+    name: Build wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.14"
+
+      - name: Install build frontend
+        run: |
+          set -Eeuo pipefail
+          python -m pip install "build==1.2.2.post1"
+
+      - name: Build wheel
+        run: |
+          set -Eeuo pipefail
+          python -m build --wheel
+
+          mapfile -t wheels < <(find dist -maxdepth 1 -type f -name '*.whl' -print)
+          if [ "${#wheels[@]}" -ne 1 ]; then
+            printf 'Expected exactly one wheel; found %s\n' "${#wheels[@]}" >&2
+            exit 1
+          fi
+
+          printf 'BUILD PASS: %s\n' "${wheels[0]}"
