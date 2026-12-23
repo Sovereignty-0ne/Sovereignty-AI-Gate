@@ -1,67 +1,14 @@
-"""
-Imports: data models.
-
-RFC-0019 canonical import model.
-Imported ledgers are evidence only: they can reconstruct state,
-but they cannot create authority.
-"""
+"""Canonical import models; legacy SHA3/Ed25519 bundles are not accepted."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from sia.utils.hashing import HASH_ALGORITHM
 
-IMPORT_SCHEMA_VERSION = "1.0"
-SUPPORTED_VERSIONS = {"1.0"}
-
-
-@dataclass
-class ImportBundle:
-    """
-    Inbound import bundle.
-
-    ``bundle_id``       — unique identifier (matches the originating ExportBundle).
-    ``created_by``      — identity of the exporting operator.
-    ``payload``         — the exported data (authority records, etc.).
-    ``payload_hash``    — SHA3-512 hex of the canonical payload.
-    ``signature``       — hex-encoded signature over payload_hash.
-    ``created_at``      — ISO-8601 UTC timestamp.
-    ``schema_version``  — wire format version.
-    """
-
-    bundle_id: str
-    created_by: str
-    payload: dict[str, Any]
-    payload_hash: str
-    signature: str
-    created_at: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
-    schema_version: str = IMPORT_SCHEMA_VERSION
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "bundle_id": self.bundle_id,
-            "created_by": self.created_by,
-            "created_at": self.created_at,
-            "payload": self.payload,
-            "payload_hash": self.payload_hash,
-            "signature": self.signature,
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ImportBundle":
-        return cls(
-            bundle_id=data["bundle_id"],
-            created_by=data["created_by"],
-            payload=data["payload"],
-            payload_hash=data["payload_hash"],
-            signature=data["signature"],
-            created_at=data.get("created_at", ""),
-            schema_version=data.get("schema_version", IMPORT_SCHEMA_VERSION),
-        )
+IMPORT_SCHEMA_VERSION = "2.0"
+SUPPORTED_VERSIONS = {IMPORT_SCHEMA_VERSION}
 
 
 @dataclass(frozen=True)
@@ -85,25 +32,23 @@ class ImportedLedger:
             ledger_version=data["ledger_version"],
             ledger_hash=data["ledger_hash"],
             records=tuple(data["records"]),
-            schema_version=data.get("schema_version", IMPORT_SCHEMA_VERSION),
+            schema_version=data.get("schema_version", ""),
         )
 
 
 @dataclass(frozen=True)
 class ImportBundle:
-    """RFC-0019 canonical import bundle.
-
-    Carries an opaque payload, its hash, and a signature.  Validation
-    is intentionally kept separate (see ``sia.imports.validator``).
-    """
+    """Inbound bundle with explicit hash and signature algorithm identifiers."""
 
     bundle_id: str
     created_by: str
     payload: Any
     payload_hash: str
     signature: str
-    created_at: str
+    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     schema_version: str = IMPORT_SCHEMA_VERSION
+    hash_algorithm: str = HASH_ALGORITHM
+    signature_algorithm: str = "ML-DSA-87"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -114,6 +59,8 @@ class ImportBundle:
             "payload": self.payload,
             "payload_hash": self.payload_hash,
             "signature": self.signature,
+            "hash_algorithm": self.hash_algorithm,
+            "signature_algorithm": self.signature_algorithm,
         }
 
     @classmethod
@@ -124,6 +71,8 @@ class ImportBundle:
             payload=data["payload"],
             payload_hash=data["payload_hash"],
             signature=data["signature"],
-            created_at=data["created_at"],
-            schema_version=data.get("schema_version", IMPORT_SCHEMA_VERSION),
+            created_at=data.get("created_at", ""),
+            schema_version=data.get("schema_version", ""),
+            hash_algorithm=data.get("hash_algorithm", ""),
+            signature_algorithm=data.get("signature_algorithm", ""),
         )

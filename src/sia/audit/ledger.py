@@ -27,8 +27,8 @@ class LedgerEntry:
     ``payload``     — JSON-serializable event details.
     ``actor_id``    — identity of the actor who triggered the event.
     ``timestamp``   — ISO-8601 UTC timestamp.
-    ``prev_hash``   — SHA3-512 hex of the previous entry's canonical form.
-    ``entry_hash``  — SHA3-512 hex of this entry (excluding ``entry_hash``).
+    ``prev_hash``   — BLAKE3-512 hex of the previous entry's canonical form.
+    ``entry_hash``  — BLAKE3-512 hex of this entry (excluding ``entry_hash``).
     """
 
     entry_id: int

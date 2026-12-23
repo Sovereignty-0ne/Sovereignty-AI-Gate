@@ -1,45 +1,44 @@
-"""
-Utility: deterministic hashing helpers.
-
-All hashes used inside SIA are SHA3-512. This provides 256-bit
-preimage resistance against a Grover-capable adversary. The helpers
-produce lowercase, 128-character hexadecimal strings.
-"""
+"""Deterministic BLAKE3-512 hashing helpers for canonical SIA evidence."""
 from __future__ import annotations
 
-import hashlib
 from typing import Any
+
+from blake3 import blake3
 
 from sia.utils.canonical import canonical_bytes
 
-HASH_ALGORITHM = "sha3_512"
+HASH_ALGORITHM = "BLAKE3-512"
 DEFAULT_DOMAIN = "SIA_ARTIFACT"
+BLAKE3_OUTPUT_BYTES = 64
 
 
 def hash_bytes(data: bytes) -> bytes:
-    """Return the raw 64-byte SHA3-512 digest of *data*."""
-    return hashlib.sha3_512(data).digest()
+    if not isinstance(data, bytes):
+        raise TypeError("hash input must be bytes")
+    return blake3(data).digest(length=BLAKE3_OUTPUT_BYTES)
 
 
 def hash_hex(data: bytes) -> str:
-    """Return the hex-encoded SHA3-512 digest of *data*."""
-    return hashlib.sha3_512(data).hexdigest()
+    if not isinstance(data, bytes):
+        raise TypeError("hash input must be bytes")
+    return blake3(data).hexdigest(length=BLAKE3_OUTPUT_BYTES)
 
 
 def canonical_hash(obj: Any, *, domain: str = DEFAULT_DOMAIN) -> str:
-    """Hash canonical bytes with optional domain separation."""
-    domain_bytes = domain.encode("utf-8")
-    payload_bytes = canonical_bytes(obj)
-    return hash_hex(domain_bytes + b"\x00" + payload_bytes)
+    if not isinstance(domain, str) or not domain:
+        raise ValueError("hash domain must be a non-empty string")
+    return hash_hex(domain.encode("utf-8") + b"\x00" + canonical_bytes(obj))
 
 
 def hash_object(obj: Any) -> str:
-    """Return the hex-encoded SHA3-512 digest of canonical bytes for *obj*."""
     return canonical_hash(obj)
 
 
 def chain_hash(previous_hash: str, entry: Any, *, domain: str = DEFAULT_DOMAIN) -> str:
-    """Compute the chained hash for an audit ledger entry."""
-    prev_bytes = previous_hash.encode("utf-8")
-    entry_bytes = canonical_bytes(entry)
-    return hash_hex(domain.encode("utf-8") + b"\x00" + prev_bytes + b"\x00" + entry_bytes)
+    if not isinstance(previous_hash, str) or len(previous_hash) != 128:
+        raise ValueError("previous_hash must be a 128-character BLAKE3-512 hex digest")
+    try:
+        bytes.fromhex(previous_hash)
+    except ValueError as exc:
+        raise ValueError("previous_hash must be hexadecimal") from exc
+    return hash_hex(domain.encode("utf-8") + b"\x00" + previous_hash.encode("ascii") + b"\x00" + canonical_bytes(entry))
