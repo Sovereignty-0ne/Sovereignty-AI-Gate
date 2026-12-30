@@ -3,11 +3,11 @@
 # Classical: Ed25519, X25519, AES-GCM, ChaCha20-Poly1305, Argon2id, BLAKE3
 
 # ---- Core cryptography and identity ----
-cryptography==50.0.2
+cryptography==51.0.1
 python-jose[cryptography]>=3.3.0
 PyNaCl==1.6.2
 PyJWT==2.15.1
-blake3==1.0.11
+blake3==1.0.12
 argon2-cffi==25.1.0
 bcrypt==5.0.0
 
